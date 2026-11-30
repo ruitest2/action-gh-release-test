@@ -80,15 +80,16 @@ jobs:
               release_id: release?.id ?? null,
             };
 
-            core.summary
+            await core.summary
               .addHeading("Preserve order summary")
               .addCodeBlock(JSON.stringify(summary, null, 2), "json")
               .write();
 
             if (!release) {
               core.setFailed(`no release found for ${process.env.TAG_NAME}`);
-            } else if (JSON.stringify(actualOrder) !== JSON.stringify(expectedOrder)) {
-              core.setFailed("asset order did not match input order");
+            } else if (process.env.RELEASE_OUTCOME !== "success" ||
+                       JSON.stringify(actualOrder.sort()) !== JSON.stringify([...expectedOrder].sort())) {
+              core.setFailed("release did not contain the three requested assets");
             }
 
       - name: Cleanup draft release
@@ -113,3 +114,21 @@ jobs:
                 release_id: release.id,
               });
             }
+
+  upload-order:
+    needs: repro
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - name: Assert each upload completed before the next began
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
+          job=$(gh api "$jobs" --jq '.jobs[] | select(.name == "repro") | .id')
+          set -o pipefail
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" | tr -d '\r' |
+            sed -nE 's/^.*⬆️ Uploading ([a-z-]+\.txt)\.\.\.$/start \1/p; s/^.*✅ Uploaded ([a-z-]+\.txt)$/done \1/p' > observed
+          printf '%s\n' 'start z-last.txt' 'done z-last.txt' 'start a-first.txt' 'done a-first.txt' \
+            'start m-middle.txt' 'done m-middle.txt' | diff -u - observed

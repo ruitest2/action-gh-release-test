@@ -74,19 +74,20 @@ jobs:
                 : null,
             };
 
-            core.summary
+            await core.summary
               .addHeading("Empty token summary")
               .addCodeBlock(JSON.stringify(summary, null, 2), "json")
               .write();
 
-            if (process.env.STEP_OUTCOME !== "success") {
-              core.setFailed("empty token input did not fall back to the default token");
+            if (process.env.STEP_OUTCOME !== "failure" || release) {
+              core.setFailed("explicitly empty token must fail without creating a release");
             }
-
-            if (!release) {
-              core.setFailed(`no release found for ${process.env.TAG_NAME}`);
+            try {
+              await github.rest.git.getRef({ owner, repo, ref: `tags/${process.env.TAG_NAME}` });
+              core.setFailed("empty token created a tag");
+            } catch (error) {
+              if (error.status !== 404) throw error;
             }
-          result-encoding: string
 
       - name: Cleanup draft release
         if: always()
@@ -110,3 +111,19 @@ jobs:
                 release_id: release.id,
               });
             }
+
+  diagnostic:
+    needs: repro
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: read
+    steps:
+      - name: Reject unrelated failures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
+          job=$(gh api "$jobs" --jq '.jobs[] | select(.name == "repro") | .id')
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/check-runs/$job/annotations" |
+            jq -e '[.[][] | select(.annotation_level == "failure") | .message] == ["Parameter token or opts.auth is required"]'

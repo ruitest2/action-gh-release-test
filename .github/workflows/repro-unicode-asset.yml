@@ -21,7 +21,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       TAG_NAME: v542.${{ github.run_id }}.${{ github.run_attempt }}
-      EXPECTED_ASSETS_JSON: '["emoji-🙂.pdf","bracket-[demo].pdf"]'
     steps:
       - uses: actions/checkout@v6
 
@@ -45,21 +44,20 @@ jobs:
           tag_name: ${{ env.TAG_NAME }}
           name: Unicode asset repro ${{ env.TAG_NAME }}
           draft: true
-          files: |
-            unicode-assets/emoji-🙂.pdf
-            unicode-assets/bracket-[demo].pdf
+          fail_on_unmatched_files: true
+          files: unicode-assets/*.pdf
 
       - name: Summarize unicode asset outcome
         if: always()
         uses: actions/github-script@v8
         env:
           TAG_NAME: ${{ env.TAG_NAME }}
-          EXPECTED_ASSETS_JSON: ${{ env.EXPECTED_ASSETS_JSON }}
           STEP_OUTCOME: ${{ steps.release.outcome }}
         with:
           github-token: ${{ github.token }}
           script: |
-            const expected = JSON.parse(process.env.EXPECTED_ASSETS_JSON);
+            const digest = (name) => "sha256:" + require("node:crypto").createHash("sha256")
+              .update(require("node:fs").readFileSync(`unicode-assets/${name}`)).digest("hex");
             const { owner, repo } = context.repo;
             const releases = await github.paginate(github.rest.repos.listReleases, {
               owner,
@@ -67,19 +65,16 @@ jobs:
               per_page: 100,
             });
             const release = releases.find((candidate) => candidate.tag_name === process.env.TAG_NAME);
-            const actualAssets = release
-              ? release.assets.map((asset) => asset.label || asset.name).sort()
-              : [];
+            const actualAssets = release?.assets.map(({name, label, digest}) => ({name, label, digest})) || [];
 
             const summary = {
               tag_name: process.env.TAG_NAME,
               step_outcome: process.env.STEP_OUTCOME,
-              expected_assets: expected.slice().sort(),
               actual_assets: actualAssets,
               release_id: release?.id ?? null,
             };
 
-            core.summary
+            await core.summary
               .addHeading("Unicode asset summary")
               .addCodeBlock(JSON.stringify(summary, null, 2), "json")
               .write();
@@ -88,8 +83,13 @@ jobs:
               core.setFailed(`no release found for ${process.env.TAG_NAME}`);
             } else if (process.env.STEP_OUTCOME !== "success") {
               core.setFailed("unicode asset upload did not complete successfully");
-            } else if (JSON.stringify(actualAssets) !== JSON.stringify(expected.slice().sort())) {
-              core.setFailed("unicode assets were renamed or collapsed");
+            } else {
+              const bracket = actualAssets.find(asset => asset.digest === digest("bracket-[demo].pdf"));
+              const emoji = actualAssets.find(asset => asset.digest === digest("emoji-🙂.pdf"));
+              if (actualAssets.length !== 2 || (bracket?.label || bracket?.name) !== "bracket-[demo].pdf" ||
+                  !emoji || !/^emoji-.*\.pdf$/.test(emoji.name) || (emoji.label && emoji.label !== "emoji-🙂.pdf")) {
+                core.setFailed("expected distinct bracket and emoji payloads; GitHub may reject a four-byte emoji label");
+              }
             }
 
       - name: Cleanup draft release
