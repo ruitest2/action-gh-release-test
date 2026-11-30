@@ -102,3 +102,25 @@ Both domain suites that create GitHub fixtures verified their absence; the Gitea
 | Concurrent duplicate upload | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/46356613059) | **[failed: 404 and missing final asset](https://github.com/ruitest2/action-gh-release-test/actions/runs/46356623057)** |
 
 The two concurrency fixtures required explicit removal. Final readback confirmed no release or tag fixtures from any of these eight runs remained.
+
+## #875: independent publishers vs a single publisher
+
+**Finding:** publishing the same asset name from independent jobs can leave a published release with no downloadable asset. A worker's success is not a receipt for the final state. Use one publisher per release tag, and collect the build outputs before publishing. `overwrite_files: false` is a skip policy, not a lock. These observations do not identify which HTTP request failed or establish that v3.0.5 introduced the behavior.
+
+Independent-writer observations on testbed [`e7d350fc`](https://github.com/ruitest2/action-gh-release-test/commit/e7d350fc6c2ca15bb58fd3b0c1b5e1df470485b4), attempt 1. The two jobs used initially absent run-owned tags and the same filename with different worker payloads. The operator verified the published inventory and downloaded the surviving asset ahead of cleanup; the old workflow's green icon alone did not check bytes.
+
+| Pinned revision | Runs | Final readback |
+| --- | --- | --- |
+| v3.0.4 | [1](https://github.com/ruitest2/action-gh-release-test/actions/runs/46359927391), [2](https://github.com/ruitest2/action-gh-release-test/actions/runs/46359934045), [3](https://github.com/ruitest2/action-gh-release-test/actions/runs/46360235959), [4](https://github.com/ruitest2/action-gh-release-test/actions/runs/46360238624), [5](https://github.com/ruitest2/action-gh-release-test/actions/runs/46360241826) | All five published assets matched submitted bytes (workers 2, 2, 1, 2, 2). Run 5 also left one empty draft before cleanup. Five intact downloads do not rule out intermittent loss. |
+| v3.0.5 | [1](https://github.com/ruitest2/action-gh-release-test/actions/runs/46359930706), [2](https://github.com/ruitest2/action-gh-release-test/actions/runs/46359937033) | Run 1 downloaded worker 1's bytes. In run 2 one worker reported success, the other reported a 404 referring to “update a release asset,” and the published release had **zero assets**. This was a failure. |
+
+All seven observations had their run-owned releases (including drafts) and tag refs removed; absence was verified. They did not test every possible scheduling order, pre-seeded concurrent writers, or the same failure on v3.0.4.
+
+**Single-publisher controls passed.** Each run below used the pinned upstream commit and committed bundle identified at the top of this journal. Linux exercised the existing asset with identical and different bytes in both overwrite modes, plus absence with both modes. The checks compared downloaded bytes, returned and remote asset IDs, the canonical release ID, and untouched assets. Windows and macOS passed the existing sequential checks.
+
+| Testbed harness (all attempt 1) | v3.0.4 | v3.0.5 |
+| --- | --- | --- |
+| Initial controls [`cc5cfa8f`](https://github.com/ruitest2/action-gh-release-test/commit/cc5cfa8fae45268462d258035bb76a92080a6c9f) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/46360385162) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/46360495251) |
+| Reviewed controls and shared fixture cleanup [`d789c55c`](https://github.com/ruitest2/action-gh-release-test/commit/d789c55c39e56c3d35771e080b862f77acf99ee6) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/46360817323) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/46360946133) |
+
+All 12 serialized fixture cleanup steps passed. A separate API and ref readback found no published release, draft, or tag for any of the **19 exact fixture names** (12 serialized and seven concurrent). The hardened concurrent observer was checked offline against a valid receipt pair and six invalid snapshots; the seven hosted concurrent runs above used the older observer. They are diagnostic evidence, not a substitute for the supported serialized acceptance gate.
