@@ -44,7 +44,7 @@ jobs:
           tag_name: ${{ env.TAG_NAME }}
           files: ${{ env.ASSET_NAME }}
 
-      - name: Assert filename stayed intact
+      - name: Verify original label and uploaded bytes
         if: always()
         uses: actions/github-script@v8
         env:
@@ -72,19 +72,19 @@ jobs:
             };
             console.log(JSON.stringify(summary));
 
-            core.summary
+            await core.summary
               .addHeading("Paren asset summary")
               .addCodeBlock(JSON.stringify(summary, null, 2), "json")
               .write();
 
-            const matchingAsset = release.assets.find((asset) => asset.label === process.env.ASSET_NAME);
-            if (!matchingAsset) {
-              core.setFailed("asset label with parentheses was not restored");
-              return;
-            }
-
-            if (matchingAsset.name !== process.env.ASSET_NAME) {
-              core.setFailed("asset download name with parentheses was normalized or changed");
+            const original = process.env.ASSET_NAME;
+            const digest = "sha256:" + require("node:crypto").createHash("sha256")
+              .update(require("node:fs").readFileSync(original)).digest("hex");
+            const [asset] = release.assets;
+            if (process.env.RELEASE_OUTCOME !== "success" || release.assets.length !== 1 ||
+                (asset.label || asset.name) !== original || asset.digest !== digest ||
+                ![original, original.replace(/[()]/g, ".")].includes(asset.name)) {
+              core.setFailed("expected one intact asset with the original display name and payload");
             }
 
       - name: Cleanup release and tag
