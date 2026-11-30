@@ -82,3 +82,23 @@ The previous unrelated-rejection sentinel [intentionally failed](https://github.
 ## Fixture cleanup
 
 Both domain suites that create GitHub fixtures verified their absence; the Gitea fixtures were disposable. For legacy runs that normally retain evidence, the driver or operator removed only exact run/attempt fixtures. The stable same-tag race produced **one published release and two extra drafts**; this final-candidate sample produced **one published release and no extra drafts**. These observations do not prove the race has been eliminated. After both sweeps, a paginated inventory found no remaining campaign-owned releases (including drafts), tags or tag-policy fixtures.
+
+## Published tags
+
+[v3.0.5 release](https://github.com/softprops/action-gh-release/releases/tag/v3.0.5). An independent `git ls-remote` readback returned two distinct annotated tag objects, both peeling to the qualified `88b783939ccdbabad21b9a37510aed7fad5f2e60` commit:
+
+| Published ref | Tag object | Upstream tag CI |
+| --- | --- | --- |
+| `v3.0.5` | `bf086daee56da7ada83549cda7cd1bdfa0780815` | [46356473651](https://github.com/softprops/action-gh-release/actions/runs/46356473651) |
+| `v3` | `79ade1b0108a09296cab4edce196ffe93c37fbdc` | [46356530943](https://github.com/softprops/action-gh-release/actions/runs/46356530943) |
+
+**Post-release result: 7 of 8 consumer runs passed.** Both basic smokes, both draft-reuse checks and both previous-tag release-notes checks passed. The additional concurrent duplicate-upload probe passed using `v3.0.5` and failed using `v3`: one worker received HTTP 404 while updating asset metadata. The tags select the same code, so this is an unresolved concurrency failure, not evidence of tag drift. The successful pre-release runs do not override it.
+
+| Post-publication check | `v3.0.5` | `v3` |
+| --- | --- | --- |
+| Release and upload smoke | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/46356607901) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/46356618307) |
+| Existing draft reuse | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/46356610547) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/46356620715) |
+| Previous-tag release notes | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/46356615636) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/46356625621) |
+| Concurrent duplicate upload | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/46356613059) | **[failed: asset metadata PATCH returned 404](https://github.com/ruitest2/action-gh-release-test/actions/runs/46356623057)** |
+
+The two concurrency fixtures required explicit removal. Final readback confirmed no release or tag fixtures from any of these eight runs remained.
