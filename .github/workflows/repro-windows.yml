@@ -12,10 +12,6 @@ on:
         description: Action ref to test
         required: true
         default: v3.0.2
-      release_repository:
-        description: Repository to publish the release into
-        required: true
-        default: ruitest2/action-gh-release-test
 
 permissions:
   contents: write
@@ -48,8 +44,6 @@ jobs:
           name: Windows repro ${{ env.TAG_NAME }}
           draft: true
           prerelease: true
-          token: ${{ secrets.ACTION_GH_RELEASE_TRIGGER_TOKEN || github.token }}
-          repository: ${{ inputs.release_repository }}
           files: win-asset.txt
 
       - name: Summarize Windows outcome
@@ -57,36 +51,28 @@ jobs:
         uses: actions/github-script@v8
         env:
           RELEASE_OUTCOME: ${{ steps.release.outcome }}
+          RELEASE_ID: ${{ steps.release.outputs.id }}
           TAG_NAME: ${{ env.TAG_NAME }}
-          RELEASE_REPOSITORY: ${{ inputs.release_repository }}
         with:
-          github-token: ${{ secrets.ACTION_GH_RELEASE_TRIGGER_TOKEN || github.token }}
+          github-token: ${{ github.token }}
           script: |
             const releaseOutcome = process.env.RELEASE_OUTCOME;
             const tagName = process.env.TAG_NAME;
-            const [owner, repo] = process.env.RELEASE_REPOSITORY.split("/");
-            let releaseId = null;
-            let releaseUrl = null;
-
-            try {
-              const { data: release } = await github.rest.repos.getReleaseByTag({
-                owner,
-                repo,
-                tag: tagName,
-              });
-              releaseId = release.id;
-              releaseUrl = release.html_url;
-            } catch (error) {
-              if (error.status !== 404) {
-                throw error;
-              }
+            const { owner, repo } = context.repo;
+            if (releaseOutcome !== "success" || !/^\d+$/.test(process.env.RELEASE_ID)) {
+              throw new Error("Windows release step must succeed and return its draft release ID");
             }
-
-            core.summary
+            const {data: release} = await github.rest.repos.getRelease({
+              owner, repo, release_id: Number(process.env.RELEASE_ID),
+            });
+            if (!release.draft || !release.prerelease || release.tag_name !== tagName ||
+                release.assets.length !== 1 || release.assets[0].name !== "win-asset.txt") {
+              throw new Error("expected a Windows draft prerelease containing the fixture");
+            }
+            await core.summary
               .addHeading("Windows repro summary")
               .addRaw(`Step outcome: ${releaseOutcome}\n`)
               .addRaw(`Tag: ${tagName}\n`)
               .addRaw(`Repository: ${owner}/${repo}\n`)
-              .addRaw(`Release id: ${releaseId ?? "missing"}\n`)
-              .addRaw(`Release url: ${releaseUrl ?? "missing"}\n`)
+              .addRaw(`Release id: ${release.id}\n`)
               .write();
