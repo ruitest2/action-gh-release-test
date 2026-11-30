@@ -1,0 +1,235 @@
+name: qualify-metadata
+run-name: qualify-metadata ${{ inputs.action_ref }} ${{ inputs.seed }}
+on:
+  workflow_dispatch:
+    inputs: &inputs
+      action_ref:
+        description: Exact commit from softprops/action-gh-release master history
+        type: string
+        required: true
+      seed:
+        description: Run-owned nonce from scripts/qualify-metadata.py dispatch
+        type: string
+        required: true
+      published_id:
+        description: Seeder-reported published release ID
+        type: string
+        required: true
+      draft_id:
+        description: Seeder-reported draft release ID
+        type: string
+        required: true
+  workflow_call:
+    inputs: *inputs
+permissions: {}
+concurrency:
+  group: qualify-metadata-${{ inputs.seed }}
+  cancel-in-progress: false
+env:
+  ACTION_REF: ${{ inputs.action_ref }}
+  SEED: ${{ inputs.seed }}
+  PUBLISHED_ID: ${{ inputs.published_id }}
+  DRAFT_ID: ${{ inputs.draft_id }}
+  OLD: qm-${{ inputs.seed }}-published
+  DRAFT: qm-${{ inputs.seed }}-draft
+  NOTES: qm-${{ inputs.seed }}-notes
+  FINAL: qm-${{ inputs.seed }}-finalize
+jobs:
+  admit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {contents: write}
+    outputs:
+      owned: ${{ steps.identity.outputs.owned }}
+    steps:
+      - name: Require a manual run on the trusted testbed main branch
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          test "$GITHUB_REPOSITORY:$GITHUB_REF:$EVENT" = ruitest2/action-gh-release-test:refs/heads/main:workflow_dispatch
+      - &harness
+        name: Check out harness
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - id: identity
+        name: Verify the immutable ref and both fixture identities
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          python3 scripts/qualify-metadata.py initial
+          echo 'owned=true' >> "$GITHUB_OUTPUT"
+      - name: Prove both historical target PATCHes are forbidden with the exercise token
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: python3 scripts/qualify-metadata.py restricted
+  metadata:
+    needs: admit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {contents: write}
+    env: {GH_TOKEN: '${{ github.token }}'}
+    steps:
+      - *harness
+      - &candidate
+        name: Check out exact upstream commit
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          repository: softprops/action-gh-release
+          ref: ${{ inputs.action_ref }}
+          path: candidate
+          persist-credentials: false
+      - &pin
+        name: Verify literal SHA, entrypoint and committed action bytes
+        run: python3 scripts/qualify-metadata.py pin
+      - name: Prepare distinguishable assets
+        run: |
+          printf 'new bytes' > asset.txt
+          printf 'must not upload' > denied.txt
+      - name: Hold historical draft and upload
+        id: hold
+        uses: ./candidate
+        continue-on-error: true
+        with:
+          tag_name: ${{ env.DRAFT }}
+          draft: true
+          files: asset.txt
+      - run: python3 scripts/qualify-metadata.py historic draft
+        env: {OUTCOME: '${{ steps.hold.outcome }}'}
+      - name: Replace only the asset on a historical prerelease
+        id: replace
+        uses: ./candidate
+        continue-on-error: true
+        with:
+          tag_name: ${{ env.OLD }}
+          files: asset.txt
+      - run: python3 scripts/qualify-metadata.py historic asset
+        env: {OUTCOME: '${{ steps.replace.outcome }}'}
+      - name: Change title without retargeting the historical release
+        id: rename
+        uses: ./candidate
+        continue-on-error: true
+        with:
+          tag_name: ${{ env.OLD }}
+          name: Requested title
+      - run: python3 scripts/qualify-metadata.py historic rename
+        env: {OUTCOME: '${{ steps.rename.outcome }}'}
+      - name: Attempt a different restricted target and upload
+        id: denied
+        uses: ./candidate
+        continue-on-error: true
+        with:
+          tag_name: ${{ env.OLD }}
+          target_commitish: 1d2edaae843b34bbb42ad46258519b83089f7cce
+          files: denied.txt
+      - run: python3 scripts/qualify-metadata.py historic denied
+        env: {OUTCOME: '${{ steps.denied.outcome }}'}
+      - name: Create prerelease with generated notes and asset
+        id: create
+        uses: ./candidate
+        with:
+          tag_name: ${{ env.NOTES }}
+          target_commitish: ${{ github.sha }}
+          previous_tag: ${{ env.OLD }}
+          prerelease: true
+          generate_release_notes: true
+          files: asset.txt
+      - run: |
+          python3 scripts/qualify-metadata.py notes create
+          echo "NOTES_ID=$NOTES_ID" >> "$GITHUB_ENV"
+        env: {NOTES_ID: '${{ steps.create.outputs.id }}'}
+      - name: Regenerate notes without an explicit body
+        id: regenerate
+        uses: ./candidate
+        with:
+          tag_name: ${{ env.NOTES }}
+          previous_tag: ${{ env.OLD }}
+          generate_release_notes: true
+          append_body: false
+      - run: |
+          test "$RERUN_ID" = "$NOTES_ID"
+          python3 scripts/qualify-metadata.py notes rerun
+        env: {RERUN_ID: '${{ steps.regenerate.outputs.id }}'}
+      - name: Regenerate with explicit prefix
+        uses: ./candidate
+        with:
+          tag_name: ${{ env.NOTES }}
+          previous_tag: ${{ env.OLD }}
+          generate_release_notes: true
+          body: New prefix
+      - run: python3 scripts/qualify-metadata.py notes prefix
+      - name: Explicitly append to the existing body
+        uses: ./candidate
+        with:
+          tag_name: ${{ env.NOTES }}
+          append_body: true
+          body: Tail
+      - run: python3 scripts/qualify-metadata.py notes append
+      - name: Create regular draft with an explicit body
+        id: newdraft
+        uses: ./candidate
+        with:
+          tag_name: ${{ env.FINAL }}
+          target_commitish: main
+          draft: true
+          prerelease: false
+          body: First body
+      - run: |
+          python3 scripts/qualify-metadata.py lifecycle create
+          echo "FINAL_ID=$FINAL_ID" >> "$GITHUB_ENV"
+        env: {FINAL_ID: '${{ steps.newdraft.outputs.id }}'}
+      - name: Replace body and change draft target and prerelease flag
+        uses: ./candidate
+        with:
+          tag_name: ${{ env.FINAL }}
+          draft: true
+          prerelease: true
+          body: Replacement body
+          target_commitish: ${{ github.sha }}
+      - run: python3 scripts/qualify-metadata.py lifecycle change
+      - name: Publish the existing draft after upload
+        id: publish
+        uses: ./candidate
+        with:
+          tag_name: ${{ env.FINAL }}
+          files: asset.txt
+      - run: |
+          test "$PUBLISHED" = "$FINAL_ID"
+          python3 scripts/qualify-metadata.py lifecycle publish
+        env: {PUBLISHED: '${{ steps.publish.outputs.id }}'}
+  readonly:
+    needs: admit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {contents: read}
+    steps:
+      - *harness
+      - *candidate
+      - *pin
+      - name: Reuse an existing release without writing
+        id: noop
+        uses: ./candidate
+        continue-on-error: true
+        with: {tag_name: '${{ env.OLD }}'}
+      - name: Request a body mutation with read-only credentials
+        id: denied
+        uses: ./candidate
+        continue-on-error: true
+        with:
+          tag_name: ${{ env.OLD }}
+          body: Unauthorized change
+      - name: Verify real outcomes and unchanged body
+        run: python3 scripts/qualify-metadata.py readonly
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTCOME: ${{ steps.noop.outcome }}
+          DENIED: ${{ steps.denied.outcome }}
+  cleanup:
+    needs: [admit, metadata, readonly]
+    if: ${{ always() && needs.admit.outputs.owned == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {contents: write}
+    steps:
+      - *harness
+      - name: Remove and post-verify only this invocation's releases and refs
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: python3 scripts/qualify-metadata.py cleanup
