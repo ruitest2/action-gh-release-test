@@ -3,13 +3,13 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { deleteTagIfExists, writeJsonSummary } = require('./release-harness.js');
+const { matchingReleases, writeJsonSummary } = require('./release-harness.js');
 
 const { ACTION_REF, TAG } = process.env;
 const baseline = '8a0cd651e5b2365bd640854a3fa5dfc70e4875f3'; // v3.0.4 peeled
 const dir = 'action-under-test';
 const bundle = path.join(dir, 'dist/index.js');
-const inputs = ['keep.bin', 'overlap/one.bin', 'left/shared.bin', 'right/shared.bin', 'replacement/shared.bin'];
+const inputs = ['keep.bin', 'overlap/one.bin', 'left/shared.bin', 'right/shared.bin', 'replacement/shared.bin', 'fresh.bin'];
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 async function prepare(core) {
@@ -32,18 +32,11 @@ async function prepare(core) {
     runner: process.env.RUNNER_OS, platform: process.platform, arch: process.arch, hosted_node: process.version, tag: TAG});
 }
 
-// Paginate so an unpublished draft left behind by a failed action is not missed.
-async function matchingReleases(github, coords) {
-  const releases = await github.paginate(github.rest.repos.listReleases, {...coords, per_page: 100},
-    page => page.data.filter(release => release.tag_name === TAG));
-  return releases;
-}
-
 async function reserve(github, context) {
   const coords = context.repo;
   assert.equal(`${coords.owner}/${coords.repo}`, 'ruitest2/action-gh-release-test');
   assert.match(TAG, /^qual-assets-\d+-\d+-(ubuntu|windows|macos)-latest$/);
-  assert.equal((await matchingReleases(github, coords)).length, 0, 'fixture tag already has releases');
+  assert.equal((await matchingReleases(github, coords, TAG)).length, 0, 'fixture tag already has releases');
   const {data: ref} = await github.rest.git.getRef({...coords, ref: `heads/${context.payload.repository.default_branch}`});
   // createRef fails on collision; only a successful reservation authorizes cleanup.
   await github.rest.git.createRef({...coords, ref: `refs/tags/${TAG}`, sha: ref.object.sha});
@@ -74,12 +67,16 @@ async function inspect(stage, github, context, core) {
   assert.equal(release.prerelease, true);
   assert.equal(release.id, Number(process.env.RELEASE_ID));
   assert.equal(release.id, Number(process.env.ACTION_ID));
+  assert.deepEqual((await matchingReleases(github, coords, TAG)).map(r => r.id), [release.id], 'expected one canonical release for this tag');
   const assets = await github.paginate(github.rest.repos.listReleaseAssets, {...coords, release_id: release.id, per_page: 100});
   const expectedPaths = {'keep.bin': inputs[0], 'one.bin': inputs[1], 'shared.bin': stage === 'overlap' ? inputs[3] : inputs[4]};
+  if (stage === 'absent') expectedPaths['fresh.bin'] = 'fresh.bin';
   assert.deepEqual(assets.map(asset => asset.name).sort(), Object.keys(expectedPaths).sort());
   const ids = Object.fromEntries(assets.map(asset => [asset.name, asset.id]));
   const output = JSON.parse(process.env.ASSETS_OUTPUT);
-  const uploaded = stage === 'overlap' ? ['one.bin', 'shared.bin'] : stage === 'replace' ? ['shared.bin'] : [];
+  // An identical-byte write may report an upload or reuse the existing ID.
+  const uploaded = {overlap: ['one.bin', 'shared.bin'], replace: ['shared.bin'], skip: [],
+    identical: output.length ? ['shared.bin'] : [], absent: ['fresh.bin']}[stage];
   assert.deepEqual(output.map(asset => asset.name).sort(), uploaded);
   for (const asset of output) assert.equal(asset.id, ids[asset.name]);
   const prior = 'fixture/previous.json';
@@ -88,9 +85,9 @@ async function inspect(stage, github, context, core) {
     assert.deepEqual(seed.map(asset => [asset.name, asset.id]), [['keep.bin', ids['keep.bin']]]);
   } else {
     const previous = JSON.parse(fs.readFileSync(prior));
-    for (const name of Object.keys(ids)) {
-      if (name === 'shared.bin' && stage === 'replace') assert.notEqual(ids[name], previous[name], 'replacement retained old ID');
-      else assert.equal(ids[name], previous[name], `${name} ID changed`);
+    for (const name of Object.keys(previous)) {
+      if (stage === 'replace' && name === 'shared.bin') assert.notEqual(ids[name], previous[name], 'replacement retained old ID');
+      else if (!uploaded.includes(name)) assert.equal(ids[name], previous[name], `${name} ID changed`);
     }
   }
   const evidence = [];
@@ -105,14 +102,4 @@ async function inspect(stage, github, context, core) {
   await writeJsonSummary(core, stage, {tag: TAG, release_id: release.id, release_url: release.html_url, uploaded, evidence});
 }
 
-async function cleanup(github, context, core) {
-  const coords = context.repo;
-  const found = await matchingReleases(github, coords);
-  for (const release of found) await github.rest.repos.deleteRelease({...coords, release_id: release.id});
-  await deleteTagIfExists({github, ...coords, tag: TAG});
-  assert.deepEqual(await matchingReleases(github, coords), []);
-  await assert.rejects(github.rest.git.getRef({...coords, ref: `tags/${TAG}`}), {status: 404});
-  await writeJsonSummary(core, 'Fixture absence verified', {tag: TAG, deleted_release_ids: found.map(release => release.id)});
-}
-
-module.exports = {prepare, reserve, upload, inspect, cleanup};
+module.exports = {prepare, reserve, upload, inspect};

@@ -31,10 +31,17 @@ All names below denote files in [`.github/workflows/`](.github/workflows/). The 
 | Isolated | Repo-wide latest selection; updating an existing named release without sending a name | `repro-make-latest`, `repro-omit-name` |
 | Legacy | Basic release creation; draft reuse (keep/publish), prerelease transitions including moving tag; existing-tag update; linked discussion | `e2e`, `repro-existing-draft`, `repro-draft-false`, `repro-existing-release-ref-tag`, `repro-release-discussion` |
 | Legacy | Existing body append, previous-tag notes, large body, explicit target commit | `repro-append-body`, `repro-previous-tag-release-notes`, `repro-body-too-long`, `repro-target-commitish` |
-| Legacy | Concurrent create/finalize; duplicate uploads for ordinary and renamed files; empty input rejection | `repro-race`, `repro-finalize-race`, `repro-duplicate-asset`, `repro-empty-token` |
+| Legacy | Concurrent create/finalize; empty input rejection | `repro-race`, `repro-finalize-race`, `repro-empty-token` |
 | Legacy | Output fields on Linux and Windows; cross-platform paths, home and working-directory resolution | `repro-assets-output`, `repro-assets-output-windows`, `repro-windows`, `repro-windows-glob`, `repro-brace-glob`, `repro-home-tilde` |
 | Legacy | Ordered uploads (not API display order), dotfiles, Unicode and parentheses, DexMetadata, high file counts, and Gitea replacement on both supported fixture versions | `repro-preserve-order`, `repro-dotfile`, `repro-unicode-asset`, `repro-paren-asset`, `repro-dm-asset`, `repro-many-files`, `repro-gitea-overwrite` |
 | Policy | Distinguish a blocked tag from unrelated authentication failure. Each mode verifies the precise rejection and absence of leftover state. | `repro-blocked-tag` |
+| Observations (opt-in, not a release gate) | Independent writers of ordinary and renamed assets | `repro-duplicate-asset` |
+
+### Same-name assets: acceptance vs observation
+
+`qualify-assets` is the [#875](https://github.com/softprops/action-gh-release/issues/875) acceptance test: one publisher owns the tag. Its Linux job covers absent names with overwrite enabled and disabled, plus existing names with both identical and different bytes in both modes. Each checkpoint compares the canonical release ID, the complete asset inventory, action output IDs and downloaded bytes. Skips retain the original ID; changed-content replacements return the new ID. Identical-byte writes need not churn IDs. Unrelated assets must not change.
+
+`--suite observations` runs `repro-duplicate-asset` outside the default release gate. A green sample does **not** make concurrent replacement supported. Both worker receipts must identify the same published release, and the final asset ID and downloaded bytes must match one submitted payload. Missing receipts, failed workers, an empty inventory or a wrong download fail the observation and the explicitly requested suite. Inspect the pre-cleanup summary for extra drafts separately. For production, collect build outputs and publish them from one job; across runs that target the same tag, serialize the publishers as well.
 
 ## Evidence and cleanup
 

@@ -6,6 +6,17 @@ from unittest.mock import patch
 import qualify
 
 
+class SuiteSelection(unittest.TestCase):
+    def test_duplicate_writers_are_observations_not_a_release_gate(self):
+        required = {name for suite in ("isolated", "legacy", "contracts") for name, _ in qualify.cases(suite)}
+        self.assertIn("qualify-assets", required)
+        self.assertNotIn("repro-duplicate-asset", required)
+        self.assertEqual(list(qualify.cases("observations")), [
+            ("repro-duplicate-asset", {"asset_name": asset, "expected_display_name": asset})
+            for asset in ("shared.txt", ".config")
+        ])
+
+
 class RunVisibility(unittest.TestCase):
     def test_new_run_becomes_readable_without_redispatch(self):
         pending = subprocess.CompletedProcess([], 1, "", "gh: Not Found (HTTP 404)")
