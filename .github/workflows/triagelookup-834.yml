@@ -1,0 +1,81 @@
+name: Compare missing-tag discovery with a read-only token
+on:
+  push:
+    branches: [triagelookup-834-transport]
+permissions:
+  contents: read
+jobs:
+  trace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: rest
+            sha: 4c1fd1c596a30518d67422abc14a7545e42fbae4
+          - mode: metadata
+            sha: cc292d1b4781a3a569b05b1751cb9ac51ed7a203
+    env:
+      TAG_NAME: triagelookup-readonly-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          repository: softprops/action-gh-release
+          ref: ${{ matrix.sha }}
+          path: action-under-test
+          persist-credentials: false
+      - name: Observe real requests (method, route class, status only)
+        run: |
+          cat > "$RUNNER_TEMP/triagelookup-trace.cjs" <<'JS'
+          const { appendFileSync } = require('node:fs');
+          const fetch = globalThis.fetch;
+          globalThis.fetch = async (...args) => {
+            const [input, init] = args;
+            const response = await fetch(...args);
+            const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+            if (url.origin !== new URL(process.env.GITHUB_API_URL).origin) return response;
+            const method = init?.method || input.method || 'GET';
+            const releases = `/repos/${process.env.GITHUB_REPOSITORY}/releases`;
+            let route;
+            if (url.pathname === '/graphql' && method === 'POST') {
+              const { query } = JSON.parse(init.body);
+              route = /nodes\s*\{\s*databaseId\s+tagName\s*\}/.test(query) && !/releaseAssets/.test(query) ? 'metadata' : 'other-graphql';
+            } else if (url.pathname === releases) {
+              route = method === 'POST' ? 'create' : `list-${url.searchParams.get('per_page')}`;
+            } else if (url.pathname === `${releases}/tags/${process.env.TAG_NAME}`) {
+              route = 'tag';
+            }
+            if (route) appendFileSync(process.env.RUNNER_TEMP + '/triagelookup-events', `${method} ${route} ${response.status}\n`);
+            return response;
+          };
+          JS
+      - name: Exercise missing-tag action with read-only GITHUB_TOKEN
+        id: release
+        continue-on-error: true
+        uses: ./action-under-test
+        env:
+          NODE_OPTIONS: --require ${{ runner.temp }}/triagelookup-trace.cjs
+        with:
+          tag_name: ${{ env.TAG_NAME }}
+          draft: true
+      - name: Assert discovery method and denied create
+        env:
+          MODE: ${{ matrix.mode }}
+          OUTCOME: ${{ steps.release.outcome }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          events="$RUNNER_TEMP/triagelookup-events"
+          cat "$events"
+          test "$OUTCOME" = failure
+          grep -qx 'GET tag 404' "$events"
+          grep -qx 'POST create 403' "$events"
+          if [[ "$MODE" == rest ]]; then
+            grep -qx 'GET list-100 200' "$events"
+            if grep -q 'graphql\|metadata' "$events"; then exit 1; fi
+          else
+            grep -qx 'POST metadata 200' "$events"
+            if grep -q 'list-\|other-graphql' "$events"; then exit 1; fi
+          fi
+          [[ "$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG_NAME")" == 404 ]]
