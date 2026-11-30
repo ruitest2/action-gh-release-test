@@ -12,12 +12,12 @@ jobs:
       matrix: &matrix
         include:
           - {lane: master, ref: 4c1fd1c596a30518d67422abc14a7545e42fbae4, repo: softprops/action-gh-release}
-          - {lane: notes, ref: 4e1c28c7d750fd979d80f0aba66ba85f1e1c371f, repo: ump45nose/action-gh-release}
           - {lane: skip, ref: ec40b04e78c39008f73c4ca3fdf9b51df604c4ed, repo: danoli3/action-gh-release}
-          - {lane: forbidden, ref: f755ca754b06f4d73aa60a40c7bd8b9f591852e9, repo: ump45nose/action-gh-release}
+          - {lane: integrated, ref: 35fc1b8f6992d260a034b594e2b21def1d7e51df, repo: softprops/action-gh-release}
     env:
       GH_REPO: ${{ github.repository }}
-      OLD: triagemeta-historical-n4ym8e-${{ matrix.lane }}
+      OLD: triagemeta-offmain-n4ym8e-${{ matrix.lane }}
+      DRAFT: triagemeta-draft-n4ym8e-${{ matrix.lane }}
       TAG: triagemeta-notes-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.lane }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -26,6 +26,23 @@ jobs:
         run: |
           test "$(git -C candidate rev-parse HEAD)" = '${{ matrix.ref }}'
           printf 'new bytes' > asset.txt
+      - name: Upload to an existing draft without publishing
+        id: draft
+        uses: ./candidate
+        continue-on-error: true
+        with:
+          tag_name: ${{ env.DRAFT }}
+          draft: true
+          files: asset.txt
+      - name: Inspect pending draft
+        env: {GH_TOKEN: '${{ github.token }}', OUTCOME: '${{ steps.draft.outcome }}'}
+        run: |
+          d=$(gh release view "$DRAFT" --json isDraft,assets,body)
+          jq -e '.isDraft and .body == "Keep me"' <<< "$d"
+          count=$(jq '[.assets[]|select(.name=="asset.txt")]|length' <<< "$d")
+          echo "historical draft: outcome=$OUTCOME; uploaded=$count"
+          [[ "$OUTCOME:$count" == 'success:1' || "$OUTCOME:$count" == 'failure:0' ]]
+          if [[ '${{ matrix.lane }}' == integrated ]]; then test "$OUTCOME:$count" = success:1; fi
       - name: Asset-only overwrite on historical target
         uses: ./candidate
         id: asset
@@ -41,6 +58,7 @@ jobs:
           bytes=$(gh release download "$OLD" -p asset.txt -O -)
           echo "asset-only: $OUTCOME; downloaded: $bytes; asset ID: $(jq '.assets[0].id' <<< "$state")"
           [[ "$OUTCOME:$bytes" == 'success:new bytes' || "$OUTCOME:$bytes" == 'failure:original bytes' ]]
+          if [[ '${{ matrix.lane }}' == integrated ]]; then test "$OUTCOME:$bytes" = 'success:new bytes'; fi
       - name: Explicit title update on historical target
         uses: ./candidate
         id: rename
@@ -53,6 +71,7 @@ jobs:
         run: |
           title=$(gh release view "$OLD" --json name --jq .name)
           echo "historic title update: outcome=$OUTCOME; actual=$title"
+          if [[ "$OUTCOME" == success ]]; then test "$title" = 'Requested title'; else test "$title" = Original; fi
       - name: Create prerelease with generated notes and an asset
         id: create
         uses: ./candidate
@@ -87,6 +106,7 @@ jobs:
           if cmp -s expected actual; then echo 'rerun: exactly one generated block'; else
             { cat expected; echo; cat expected; } > duplicated
             cmp duplicated actual; echo 'rerun: exactly two generated blocks'; fi
+          if [[ '${{ matrix.lane }}' == integrated ]]; then cmp expected actual; fi
       - name: Regenerate with an explicit body
         uses: ./candidate
         with:
@@ -112,11 +132,29 @@ jobs:
           echo Tail >> prefixed
           gh api "repos/$GH_REPO/releases/tags/$TAG" --jq .body > actual
           cmp prefixed actual
+      - name: Seed a draft targeting the default branch
+        if: matrix.lane == 'integrated'
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          gh api "repos/$GH_REPO/releases" -f tag_name="$TAG-finalize" -f target_commitish=main -F draft=true -F prerelease=true -f make_latest=false --jq .id > draft-id
+      - name: Reuse draft and publish after upload
+        if: matrix.lane == 'integrated'
+        uses: ./candidate
+        with:
+          tag_name: ${{ env.TAG }}-finalize
+          files: asset.txt
+      - name: Verify published release identity and downloaded asset
+        if: matrix.lane == 'integrated'
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          gh api "repos/$GH_REPO/releases/tags/$TAG-finalize" | jq -e --arg id "$(cat draft-id)" '(.id|tostring)==$id and .prerelease and (.draft|not)'
+          test "$(gh release download "$TAG-finalize" -p asset.txt -O -)" = 'new bytes'
       - name: Remove run-owned generated-notes fixture
         if: always()
         env: {GH_TOKEN: '${{ github.token }}'}
         run: |
           if gh release view "$TAG" >/dev/null; then gh release delete "$TAG" --cleanup-tag --yes; fi
+          if [[ -f draft-id ]]; then gh release delete "$TAG-finalize" --yes --cleanup-tag; fi
   readonly:
     runs-on: ubuntu-latest
     permissions: {contents: read}
@@ -129,6 +167,11 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with: {repository: '${{ matrix.repo }}', ref: '${{ matrix.ref }}', path: candidate, persist-credentials: false}
+      - name: Reuse the published release without changing metadata
+        id: noop
+        continue-on-error: true
+        uses: ./candidate
+        with: {tag_name: '${{ env.SEED }}'}
       - name: Attempt an unauthorized explicit body change
         id: denied
         uses: ./candidate
@@ -141,3 +184,6 @@ jobs:
         run: |
           actual=$(gh api "repos/$GH_REPO/releases/tags/$SEED" --jq .body)
           test "$actual" = 'Keep me'; echo "read-only explicit body change: action=$OUTCOME; persisted=$actual"
+          echo "read-only no-op: ${{ steps.noop.outcome }}"
+          if [[ '${{ matrix.lane }}' == master ]]; then test '${{ steps.noop.outcome }}' = failure; else test '${{ steps.noop.outcome }}' = success; fi
+          test "$OUTCOME" = failure
