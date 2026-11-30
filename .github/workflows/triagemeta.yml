@@ -1,0 +1,143 @@
+name: triagemeta release mutation matrix
+on:
+  push:
+    branches: [triagemeta-release-matrix]
+permissions: {}
+jobs:
+  write:
+    runs-on: ubuntu-latest
+    permissions: {contents: write}
+    strategy:
+      fail-fast: false
+      matrix: &matrix
+        include:
+          - {lane: master, ref: 4c1fd1c596a30518d67422abc14a7545e42fbae4, repo: softprops/action-gh-release}
+          - {lane: notes, ref: 4e1c28c7d750fd979d80f0aba66ba85f1e1c371f, repo: ump45nose/action-gh-release}
+          - {lane: skip, ref: ec40b04e78c39008f73c4ca3fdf9b51df604c4ed, repo: danoli3/action-gh-release}
+          - {lane: forbidden, ref: f755ca754b06f4d73aa60a40c7bd8b9f591852e9, repo: ump45nose/action-gh-release}
+    env:
+      GH_REPO: ${{ github.repository }}
+      OLD: triagemeta-historical-n4ym8e-${{ matrix.lane }}
+      TAG: triagemeta-notes-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.lane }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {repository: '${{ matrix.repo }}', ref: '${{ matrix.ref }}', path: candidate, persist-credentials: false}
+      - name: Pin action and prepare replacement
+        run: |
+          test "$(git -C candidate rev-parse HEAD)" = '${{ matrix.ref }}'
+          printf 'new bytes' > asset.txt
+      - name: Asset-only overwrite on historical target
+        uses: ./candidate
+        id: asset
+        continue-on-error: true
+        with:
+          tag_name: ${{ env.OLD }}
+          files: asset.txt
+      - name: Verify asset bytes and retained fields
+        env: {GH_TOKEN: '${{ github.token }}', OUTCOME: '${{ steps.asset.outcome }}'}
+        run: |
+          state=$(gh api "repos/$GH_REPO/releases/tags/$OLD")
+          jq -e '.name == "Original" and .body == "Keep me" and .prerelease' <<< "$state"
+          bytes=$(gh release download "$OLD" -p asset.txt -O -)
+          echo "asset-only: $OUTCOME; downloaded: $bytes; asset ID: $(jq '.assets[0].id' <<< "$state")"
+          [[ "$OUTCOME:$bytes" == 'success:new bytes' || "$OUTCOME:$bytes" == 'failure:original bytes' ]]
+      - name: Explicit title update on historical target
+        uses: ./candidate
+        id: rename
+        continue-on-error: true
+        with:
+          tag_name: ${{ env.OLD }}
+          name: Requested title
+      - name: Record explicit title outcome
+        env: {GH_TOKEN: '${{ github.token }}', OUTCOME: '${{ steps.rename.outcome }}'}
+        run: |
+          title=$(gh release view "$OLD" --json name --jq .name)
+          echo "historic title update: outcome=$OUTCOME; actual=$title"
+      - name: Create prerelease with generated notes and an asset
+        id: create
+        uses: ./candidate
+        with:
+          tag_name: ${{ env.TAG }}
+          target_commitish: main
+          previous_tag: ${{ env.OLD }}
+          prerelease: true
+          generate_release_notes: true
+          files: asset.txt
+      - name: Compare creation to GitHub's generated notes
+        env: {GH_TOKEN: '${{ github.token }}', ID: '${{ steps.create.outputs.id }}'}
+        run: |
+          gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$TAG" -f target_commitish=main -f previous_tag_name="$OLD" --jq .body > expected
+          test -s expected; grep -F "$OLD" expected
+          gh api "repos/$GH_REPO/releases/$ID" --jq .body > created
+          cmp expected created; test "$(gh release download "$TAG" -p asset.txt -O -)" = 'new bytes'
+          echo "release: https://github.com/$GH_REPO/releases/tag/$TAG id=$ID"
+      - name: Regenerate notes without an explicit body
+        id: rerun
+        uses: ./candidate
+        with:
+          tag_name: ${{ env.TAG }}
+          previous_tag: ${{ env.OLD }}
+          generate_release_notes: true
+          append_body: false
+      - name: Detect exactly one or two generated blocks
+        env: {GH_TOKEN: '${{ github.token }}', ID: '${{ steps.rerun.outputs.id }}'}
+        run: |
+          test "$ID" = '${{ steps.create.outputs.id }}'
+          gh api "repos/$GH_REPO/releases/$ID" --jq .body > actual
+          if cmp -s expected actual; then echo 'rerun: exactly one generated block'; else
+            { cat expected; echo; cat expected; } > duplicated
+            cmp duplicated actual; echo 'rerun: exactly two generated blocks'; fi
+      - name: Regenerate with an explicit body
+        uses: ./candidate
+        with:
+          tag_name: ${{ env.TAG }}
+          previous_tag: ${{ env.OLD }}
+          generate_release_notes: true
+          body: New prefix
+      - name: Check prefix plus exactly one generated block
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          { printf 'New prefix\n\n'; cat expected; } > prefixed
+          gh api "repos/$GH_REPO/releases/tags/$TAG" --jq .body > actual
+          cmp prefixed actual
+      - name: Explicitly append to the existing notes
+        uses: ./candidate
+        with:
+          tag_name: ${{ env.TAG }}
+          append_body: true
+          body: Tail
+      - name: Verify explicit append
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          echo Tail >> prefixed
+          gh api "repos/$GH_REPO/releases/tags/$TAG" --jq .body > actual
+          cmp prefixed actual
+      - name: Remove run-owned generated-notes fixture
+        if: always()
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          if gh release view "$TAG" >/dev/null; then gh release delete "$TAG" --cleanup-tag --yes; fi
+  readonly:
+    runs-on: ubuntu-latest
+    permissions: {contents: read}
+    strategy:
+      fail-fast: false
+      matrix: *matrix
+    env:
+      GH_REPO: ${{ github.repository }}
+      SEED: triagemeta-readonly-n4ym8e
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {repository: '${{ matrix.repo }}', ref: '${{ matrix.ref }}', path: candidate, persist-credentials: false}
+      - name: Attempt an unauthorized explicit body change
+        id: denied
+        uses: ./candidate
+        continue-on-error: true
+        with:
+          tag_name: ${{ env.SEED }}
+          body: Requested replacement
+      - name: Record action outcome and verify original body
+        env: {GH_TOKEN: '${{ github.token }}', OUTCOME: '${{ steps.denied.outcome }}'}
+        run: |
+          actual=$(gh api "repos/$GH_REPO/releases/tags/$SEED" --jq .body)
+          test "$actual" = 'Keep me'; echo "read-only explicit body change: action=$OUTCOME; persisted=$actual"
