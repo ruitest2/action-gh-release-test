@@ -1,0 +1,115 @@
+name: Qualify assets and runner runtime
+run-name: qualify-assets-${{ inputs.action_ref }}
+on:
+  workflow_dispatch:
+    inputs:
+      action_ref:
+        description: Full upstream commit SHA
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      action_ref:
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  assets:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      ACTION_REF: ${{ inputs.action_ref }}
+      TAG: qual-assets-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os }}
+    steps:
+      - name: Require exact upstream revision
+        shell: bash
+        run: '[[ "$ACTION_REF" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: softprops/action-gh-release
+          ref: ${{ inputs.action_ref }}
+          path: action-under-test
+          persist-credentials: false
+      - name: Verify committed bundle and Node runtime; prepare binary fixtures
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8, runner-provided Node 24
+        with:
+          script: await require('./scripts/qualify-assets.cjs').prepare(core)
+      - name: Reserve an isolated tag at the default branch head
+        id: reserve
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: await require('./scripts/qualify-assets.cjs').reserve(github, context)
+      - name: Create release with an unrelated asset
+        id: seed
+        uses: ./action-under-test
+        with:
+          tag_name: ${{ env.TAG }}
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: fixture/keep.bin
+      - name: Exercise overlapping paths and ordered basename collisions; count uploads
+        id: overlap
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          INPUT_TOKEN: ${{ github.token }}
+        with:
+          script: await require('./scripts/qualify-assets.cjs').upload(core)
+      - name: Compare output IDs, release inventory and downloaded bytes
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          SEED_OUTPUT: ${{ steps.seed.outputs.assets }}
+          ASSETS_OUTPUT: ${{ steps.overlap.outputs.assets }}
+          RELEASE_ID: ${{ steps.seed.outputs.id }}
+          ACTION_ID: ${{ steps.overlap.outputs.id }}
+        with:
+          script: await require('./scripts/qualify-assets.cjs').inspect('overlap', github, context, core)
+      - name: Replace only the shared asset
+        id: replace
+        uses: ./action-under-test
+        with:
+          tag_name: ${{ env.TAG }}
+          prerelease: true
+          fail_on_unmatched_files: true
+          files: fixture/replacement/shared.bin
+      - name: Verify new ID and bytes, preserving untouched asset IDs and bytes
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          ASSETS_OUTPUT: ${{ steps.replace.outputs.assets }}
+          RELEASE_ID: ${{ steps.seed.outputs.id }}
+          ACTION_ID: ${{ steps.replace.outputs.id }}
+        with:
+          script: await require('./scripts/qualify-assets.cjs').inspect('replace', github, context, core)
+      - name: Rerun with overwrite disabled and different bytes
+        id: skip
+        uses: ./action-under-test
+        with:
+          tag_name: ${{ env.TAG }}
+          prerelease: true
+          overwrite_files: false
+          fail_on_unmatched_files: true
+          files: fixture/left/shared.bin
+      - name: Verify empty upload outputs and unchanged remote state
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          ASSETS_OUTPUT: ${{ steps.skip.outputs.assets }}
+          RELEASE_ID: ${{ steps.seed.outputs.id }}
+          ACTION_ID: ${{ steps.skip.outputs.id }}
+        with:
+          script: await require('./scripts/qualify-assets.cjs').inspect('skip', github, context, core)
+      - name: Delete and verify only this run's fixture
+        if: always() && steps.reserve.outcome == 'success'
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: await require('./scripts/qualify-assets.cjs').cleanup(github, context, core)
