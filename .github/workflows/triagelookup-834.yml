@@ -1,4 +1,4 @@
-name: Compare missing-tag discovery with a read-only token
+name: Compare release discovery and metadata reruns
 on:
   push:
     branches: [triagelookup-834-transport]
@@ -13,9 +13,9 @@ jobs:
       matrix:
         include:
           - mode: rest
-            sha: 4c1fd1c596a30518d67422abc14a7545e42fbae4
+            sha: 5ab500f55b5715f3603106d792676d1fe357d5ae
           - mode: metadata
-            sha: cc292d1b4781a3a569b05b1751cb9ac51ed7a203
+            sha: a7097a7c2a8302f334380bf1d75d832839828d96
     env:
       TAG_NAME: triagelookup-readonly-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.mode }}
     steps:
@@ -74,3 +74,75 @@ jobs:
             if grep -q 'list-' "$events"; then exit 1; fi
           fi
           [[ "$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG_NAME")" == 404 ]]
+  rerun:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: write
+    env:
+      TAG: triagelookup-notes-${{ github.run_id }}-${{ github.run_attempt }}
+      PREVIOUS: vpath.42045182579.1
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          repository: softprops/action-gh-release
+          ref: a7097a7c2a8302f334380bf1d75d832839828d96
+          path: action-under-test
+          persist-credentials: false
+      - run: printf 'original' > artifact.txt
+      - name: Create prerelease with a manual prefix, generated notes and asset
+        id: created
+        uses: ./action-under-test
+        with: &notes
+          tag_name: ${{ env.TAG }}
+          previous_tag: ${{ env.PREVIOUS }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          generate_release_notes: true
+          body: Manual prefix
+          files: artifact.txt
+      - name: Record original notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.created.outputs.id }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/$ID" --jq .body > original-notes
+          grep -q 'Manual prefix' original-notes
+          grep -Fq "$PREVIOUS" original-notes
+          printf 'replacement' > artifact.txt
+      - name: Regenerate and replace on same release
+        id: regenerated
+        uses: ./action-under-test
+        with: *notes
+      - name: Upload with unchanged metadata
+        id: asset
+        uses: ./action-under-test
+        with:
+          tag_name: ${{ env.TAG }}
+          files: artifact.txt
+      - name: Assert identical notes, stable release ID and downloaded replacement
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.created.outputs.id }}
+          REGENERATED: ${{ steps.regenerated.outputs.id }}
+          ASSET: ${{ steps.asset.outputs.id }}
+        run: |
+          test -n "$ID"
+          test "$ID" = "$REGENERATED"
+          test "$ID" = "$ASSET"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$ID" --jq .body > final-notes
+          cmp original-notes final-notes
+          test "$(gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p artifact.txt -O -)" = replacement
+      - name: Clean only this job's release and tag
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" | jq -r --arg t "$TAG" '.[] | select(.tag_name==$t) | .id')
+          for id in $ids; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG")
+          case "$status" in
+            200) gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" ;;
+            404) ;;
+            *) exit 1 ;;
+          esac
