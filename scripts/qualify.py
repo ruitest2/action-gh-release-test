@@ -28,10 +28,11 @@ def cases(suite):
             yield "repro-existing-draft", {"draft_mode": mode}
         for path in ("home-tilde", "working-directory"):
             yield "repro-home-tilde", {"path_case": path}
-        for asset in ("shared.txt", ".config"):
-            yield "repro-duplicate-asset", {"asset_name": asset, "expected_display_name": asset}
         for version in ("1.24.7", "1.26.4"):
             yield "repro-gitea-overwrite", {"gitea_version": version, "expected_second_run": "success"}
+    elif suite == "observations":
+        for asset in ("shared.txt", ".config"):
+            yield "repro-duplicate-asset", {"asset_name": asset, "expected_display_name": asset}
     elif suite == "policy":
         for mode in ("blocked-tag", "invalid-action-token"):
             yield "repro-blocked-tag", {"control_mode": mode}
@@ -143,7 +144,7 @@ def collect(pending, ref):
 
 
 def main():
-    groups = ("isolated", "legacy", "contracts", "policy")
+    groups = ("isolated", "legacy", "contracts", "policy", "observations")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action_ref", help="reviewed 40-character softprops/action-gh-release commit SHA")
     parser.add_argument("--suite", choices=groups, action="append", help="select group(s); default: isolated, legacy, contracts")

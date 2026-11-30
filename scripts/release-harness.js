@@ -1,3 +1,5 @@
+const assert = require('node:assert/strict');
+
 async function getReleaseByTagOrNull({ github, owner, repo, tag }) {
   try {
     const { data } = await github.rest.repos.getReleaseByTag({
@@ -38,7 +40,36 @@ function writeJsonSummary(core, heading, summary) {
     .write();
 }
 
+async function matchingReleases(github, coords, tag) {
+  return github.paginate(github.rest.repos.listReleases, {...coords, per_page: 100},
+    page => page.data.filter(release => release.tag_name === tag));
+}
+
+// Only for the asset suites that established absence/ownership before writing.
+async function cleanupAssetFixture(github, context, core, tag) {
+  const coords = context.repo;
+  assert.equal(`${coords.owner}/${coords.repo}`, 'ruitest2/action-gh-release-test');
+  const attempt = process.env.GITHUB_RUN_ATTEMPT;
+  assert.match(attempt, /^\d+$/);
+  assert.ok(Number.isSafeInteger(context.runId));
+  const os = {Linux: 'ubuntu', Windows: 'windows', macOS: 'macos'}[process.env.RUNNER_OS];
+  assert.ok(os && (tag === `qual-assets-${context.runId}-${attempt}-${os}-latest` ||
+    tag === `v740.${context.runId}.${attempt}`), 'not this run/attempt/runner fixture');
+  const found = await matchingReleases(github, coords, tag);
+  for (const {id} of found) {
+    const params = {...coords, release_id: id};
+    assert.equal((await github.rest.repos.getRelease(params)).data.tag_name, tag);
+    await github.rest.repos.deleteRelease(params);
+  }
+  await deleteTagIfExists({github, ...coords, tag});
+  assert.deepEqual(await matchingReleases(github, coords, tag), []);
+  await assert.rejects(github.rest.git.getRef({...coords, ref: `tags/${tag}`}), {status: 404});
+  await writeJsonSummary(core, 'Fixture absence verified', {tag, deleted_release_ids: found.map(r => r.id)});
+}
+
 module.exports = {
+  cleanupAssetFixture,
+  matchingReleases,
   deleteTagIfExists,
   getReleaseByTagOrNull,
   writeJsonSummary,

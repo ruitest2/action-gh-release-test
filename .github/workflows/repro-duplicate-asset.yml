@@ -31,6 +31,17 @@ jobs:
       barrier_epoch: ${{ steps.vars.outputs.barrier_epoch }}
       tag_name: ${{ steps.vars.outputs.tag_name }}
     steps:
+      - name: Refuse a pre-existing fixture before starting any writers
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: |
+            const assert = require('node:assert/strict');
+            assert.equal(`${context.repo.owner}/${context.repo.repo}`, 'ruitest2/action-gh-release-test');
+            const tag = `v740.${context.runId}.${process.env.GITHUB_RUN_ATTEMPT}`;
+            const prior = await github.paginate(github.rest.repos.listReleases, {...context.repo, per_page: 100},
+              page => page.data.filter(r => r.tag_name === tag));
+            assert.equal(prior.length, 0, 'fixture release already exists');
+            await assert.rejects(github.rest.git.getRef({...context.repo, ref: `tags/${tag}`}), {status: 404});
       - id: vars
         run: |
           echo "tag_name=v740.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
@@ -123,12 +134,8 @@ jobs:
 
       - name: Remove this run's releases (including drafts) and tag; verify absence
         if: always() && needs.prepare.result == 'success'
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          PYTHONPATH=scripts python3 - <<'PY'
-          import os
-          import qualify
-          assert os.environ["GITHUB_REPOSITORY"] == qualify.REPO
-          qualify.clean_retained({f"v740.{int(os.environ['GITHUB_RUN_ID'])}.{int(os.environ['GITHUB_RUN_ATTEMPT'])}"})
-          PY
+          TAG: ${{ needs.prepare.outputs.tag_name }}
+        with:
+          script: await require('./scripts/release-harness.js').cleanupAssetFixture(github, context, core, process.env.TAG)

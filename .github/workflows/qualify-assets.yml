@@ -108,7 +108,7 @@ jobs:
           ACTION_ID: ${{ steps.skip.outputs.id }}
         with:
           script: await require('./scripts/qualify-assets.cjs').inspect('skip', github, context, core)
-      - name: Replace existing shared.bin with identical bytes (single publisher)
+      - name: Submit identical bytes for existing shared.bin (single publisher)
         if: runner.os == 'Linux'
         id: identical
         uses: ./action-under-test
@@ -118,7 +118,7 @@ jobs:
           overwrite_files: true
           fail_on_unmatched_files: true
           files: fixture/replacement/shared.bin
-      - name: Verify identical bytes and a new replacement ID
+      - name: Verify identical bytes, action outputs and remote IDs
         if: runner.os == 'Linux'
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         env:
@@ -152,4 +152,4 @@ jobs:
         if: always() && steps.reserve.outcome == 'success'
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         with:
-          script: await require('./scripts/qualify-assets.cjs').cleanup(github, context, core)
+          script: await require('./scripts/release-harness.js').cleanupAssetFixture(github, context, core, process.env.TAG)
