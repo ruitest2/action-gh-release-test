@@ -9,6 +9,12 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const bundle = resolve(process.argv[2]);
+const scenario = process.argv[3] ?? 'inventory';
+const statusByScenario = { inventory: 200, vanished: 404, forbidden: 403, unavailable: 503, 'missing-repository': 404 };
+assert.ok(Object.hasOwn(statusByScenario, scenario), `unknown scenario: ${scenario}`);
+const status = statusByScenario[scenario];
+const expectSuccess = scenario === 'inventory' || scenario === 'vanished';
+const marker = `fixture-${scenario}`;
 const legacy = process.env.ACTION_REF === process.env.BASELINE_REF;
 const repo = 'fixture/inventory';
 const tag = 'page-two-draft';
@@ -62,6 +68,11 @@ const server = createServer(async (req, res) => {
       assert.ok(variables.cursor === null || variables.cursor === 'page2', 'scan exceeded two pages');
       const page = variables.cursor === null ? 1 : 2;
       requests.push(`graphql-${page}`);
+      if (scenario === 'missing-repository') {
+        return send(200, { data: { repository: null }, errors: [
+          { type: 'NOT_FOUND', path: ['repository'], message: marker },
+        ] });
+      }
       return send(200, { data: { repository: { releases: {
         nodes: nodes.slice((page - 1) * 100, page * 100),
         pageInfo: { hasNextPage: true, endCursor: `page${page + 1}` },
@@ -73,13 +84,20 @@ const server = createServer(async (req, res) => {
       const page = Number(url.searchParams.get('page') ?? 1);
       assert.ok(page === 1 || page === 2, 'scan exceeded two pages');
       requests.push(`rest-${page}`);
+      // The legacy transport has no hydration window. Model denial/unavailability
+      // at listing time; a successful list is one self-contained snapshot.
+      if (scenario === 'missing-repository' || (!expectSuccess && page === 2)) {
+        return send(status, { message: marker });
+      }
       return send(200, nodes.slice((page - 1) * 100, page * 100).map(release), {
         link: `<${origin}${base}?per_page=100&page=${page + 1}>; rel="next"`,
       }, true);
     }
     const match = matches.find(node => url.pathname === `${base}/${node.databaseId}`);
     if (req.method === 'GET' && match) {
-      requests.push(`hydrate-${match.databaseId}`);
+      const hydrationStatus = match === matches[0] ? status : 200;
+      requests.push(`hydrate-${match.databaseId}:${hydrationStatus}`);
+      if (hydrationStatus !== 200) return send(hydrationStatus, { message: marker });
       return send(200, release(match));
     }
     if (req.method === 'PATCH' && url.pathname === `${base}/${canonical}`) {
@@ -106,23 +124,42 @@ try {
   const output = join(temp, 'output');
   await writeFile(output, '');
   const child = spawn(process.execPath, [bundle], {
-    cwd: temp, timeout: 30000, stdio: 'inherit', env: {
+    cwd: temp, timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'], env: {
       PATH: process.env.PATH, GITHUB_WORKSPACE: temp, GITHUB_OUTPUT: output,
       GITHUB_SERVER_URL: origin, GITHUB_API_URL: origin, GITHUB_GRAPHQL_URL: `${origin}/graphql`,
       GITHUB_REPOSITORY: repo, GITHUB_REF: `refs/tags/${tag}`, INPUT_TOKEN: 'synthetic-fixture',
       INPUT_TAG_NAME: tag, INPUT_DRAFT: 'true', INPUT_BODY: 'updated',
     },
   });
-  const [code, signal] = await once(child, 'exit');
+  let diagnostic = '';
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { diagnostic += chunk; });
+  const [code, signal] = await once(child, 'close');
+  // Record only fixture metadata, even when an assertion fails in a red control.
+  console.log(JSON.stringify({ fixture: 'synthetic two-page inventory, third page advertised', scenario,
+    fixtureSize: nodes.length, embeddedAssetsPerUnrelatedRESTRelease: assets.length,
+    pageBytes, requests, bundleExit: code, signal }));
   assert.deepEqual(violations, []);
-  assert.equal(code, 0, `bundle failed (${code ?? signal})`);
-  assert.deepEqual(requests, legacy
-    ? ['tag', 'rest-1', 'rest-2', `update-${canonical}`]
-    : ['tag', 'graphql-1', 'graphql-2', ...matches.map(m => `hydrate-${m.databaseId}`), `update-${canonical}`]);
-  assert.match(await readFile(output, 'utf8'), new RegExp(`^id<<([^\\n]+)\\n${canonical}\\n\\1$`, 'm'));
-  console.log(JSON.stringify({ fixture: 'synthetic two-page inventory, third page advertised',
-    releasesServed: nodes.length, embeddedAssetsPerUnrelatedRESTRelease: assets.length,
-    pageBytes, requests, canonicalReleaseId: canonical }));
+  assert.equal(code, expectSuccess ? 0 : 1, `${scenario}: unexpected bundle exit (${code ?? signal})`);
+  const expected = ['tag', `${legacy ? 'rest' : 'graphql'}-1`];
+  if (scenario !== 'missing-repository') {
+    expected.push(`${legacy ? 'rest' : 'graphql'}-2`);
+    if (!legacy) {
+      expected.push(`hydrate-${matches[0].databaseId}:${status}`);
+      if (expectSuccess) expected.push(`hydrate-${matches[1].databaseId}:200`);
+    }
+  }
+  if (expectSuccess) expected.push(`update-${canonical}`);
+  assert.deepEqual(requests, expected);
+  const outputs = await readFile(output, 'utf8');
+  if (expectSuccess) {
+    assert.match(outputs, new RegExp(`^id<<([^\\n]+)\\n${canonical}\\n\\1$`, 'm'));
+  } else {
+    assert.ok(diagnostic.includes(marker), 'fixture error did not reach the action diagnostic');
+    assert.equal(outputs, '', 'failed discovery must not report release outputs');
+    if (scenario === 'missing-repository') {
+      assert.ok(diagnostic.includes('while checking existing releases'), 'missing repository access diagnostic');
+    }
+  }
 } finally {
   server.close();
   await rm(temp, { recursive: true, force: true });

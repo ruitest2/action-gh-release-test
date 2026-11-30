@@ -69,9 +69,12 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Exercise synthetic 200-release, page-two duplicate-draft inventory
+      - name: Exercise page-two lookup, disappearing candidates and fatal discovery errors
         if: matrix.lane == 'inventory'
-        run: node scripts/qualify-lookup.inventory.mjs action-under-test/dist/index.js | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          for scenario in inventory forbidden unavailable missing-repository vanished; do
+            node scripts/qualify-lookup.inventory.mjs action-under-test/dist/index.js "$scenario" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
       - name: Discover missing tag on real GitHub with read-only token
         if: matrix.lane == 'github'
         id: missing
