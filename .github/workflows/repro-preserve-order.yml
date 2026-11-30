@@ -127,7 +127,8 @@ jobs:
         run: |
           jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
           job=$(gh api "$jobs" --jq '.jobs[] | select(.name == "repro") | .id')
-          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" | tr -d '\r' |
-            sed -nE 's/^.*⬆️ Uploading (.+)\.\.\.$/start \1/p; s/^.*✅ Uploaded (.+)$/done \1/p' > observed
+          set -o pipefail
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" | tr -d '\r' |
+            sed -nE 's/^.*⬆️ Uploading ([a-z-]+\.txt)\.\.\.$/start \1/p; s/^.*✅ Uploaded ([a-z-]+\.txt)$/done \1/p' > observed
           printf '%s\n' 'start z-last.txt' 'done z-last.txt' 'start a-first.txt' 'done a-first.txt' \
             'start m-middle.txt' 'done m-middle.txt' | diff -u - observed
