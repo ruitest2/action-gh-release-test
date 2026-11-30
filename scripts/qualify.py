@@ -70,7 +70,7 @@ def dispatch(ref, name, inputs):
 # Only derive names from this invocation's returned run IDs; never delete by prefix.
 RETAINED = {
     "repro-make-latest": ["v999999.{}1", "v999999.{}2"], "repro-assets-output": ["v713.{}1"],
-    "repro-dotfile": ["v741.{}1"], "repro-home-tilde": ["vpath.{}"], "repro-duplicate-asset": ["v740.{}"],
+    "repro-dotfile": ["v741.{}1"], "repro-home-tilde": ["vpath.{}"],
     "repro-race": ["v709.{}"], "repro-finalize-race": ["v709final.{}"], "repro-windows": ["v729.{}1"],
 }
 

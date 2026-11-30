@@ -9,7 +9,7 @@ const { ACTION_REF, TAG } = process.env;
 const baseline = '8a0cd651e5b2365bd640854a3fa5dfc70e4875f3'; // v3.0.4 peeled
 const dir = 'action-under-test';
 const bundle = path.join(dir, 'dist/index.js');
-const inputs = ['keep.bin', 'overlap/one.bin', 'left/shared.bin', 'right/shared.bin', 'replacement/shared.bin'];
+const inputs = ['keep.bin', 'overlap/one.bin', 'left/shared.bin', 'right/shared.bin', 'replacement/shared.bin', 'fresh.bin'];
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 async function prepare(core) {
@@ -74,12 +74,14 @@ async function inspect(stage, github, context, core) {
   assert.equal(release.prerelease, true);
   assert.equal(release.id, Number(process.env.RELEASE_ID));
   assert.equal(release.id, Number(process.env.ACTION_ID));
+  assert.deepEqual((await matchingReleases(github, coords)).map(r => r.id), [release.id], 'expected one canonical release for this tag');
   const assets = await github.paginate(github.rest.repos.listReleaseAssets, {...coords, release_id: release.id, per_page: 100});
   const expectedPaths = {'keep.bin': inputs[0], 'one.bin': inputs[1], 'shared.bin': stage === 'overlap' ? inputs[3] : inputs[4]};
+  if (stage === 'absent') expectedPaths['fresh.bin'] = 'fresh.bin';
   assert.deepEqual(assets.map(asset => asset.name).sort(), Object.keys(expectedPaths).sort());
   const ids = Object.fromEntries(assets.map(asset => [asset.name, asset.id]));
   const output = JSON.parse(process.env.ASSETS_OUTPUT);
-  const uploaded = stage === 'overlap' ? ['one.bin', 'shared.bin'] : stage === 'replace' ? ['shared.bin'] : [];
+  const uploaded = {overlap: ['one.bin', 'shared.bin'], replace: ['shared.bin'], skip: [], identical: ['shared.bin'], absent: ['fresh.bin']}[stage];
   assert.deepEqual(output.map(asset => asset.name).sort(), uploaded);
   for (const asset of output) assert.equal(asset.id, ids[asset.name]);
   const prior = 'fixture/previous.json';
@@ -88,8 +90,8 @@ async function inspect(stage, github, context, core) {
     assert.deepEqual(seed.map(asset => [asset.name, asset.id]), [['keep.bin', ids['keep.bin']]]);
   } else {
     const previous = JSON.parse(fs.readFileSync(prior));
-    for (const name of Object.keys(ids)) {
-      if (name === 'shared.bin' && stage === 'replace') assert.notEqual(ids[name], previous[name], 'replacement retained old ID');
+    for (const name of Object.keys(previous)) {
+      if (uploaded.includes(name)) assert.notEqual(ids[name], previous[name], `${name} replacement retained old ID`);
       else assert.equal(ids[name], previous[name], `${name} ID changed`);
     }
   }

@@ -92,13 +92,13 @@ Both domain suites that create GitHub fixtures verified their absence; the Gitea
 | `v3.0.5` | `bf086daee56da7ada83549cda7cd1bdfa0780815` | [46356473651](https://github.com/softprops/action-gh-release/actions/runs/46356473651) |
 | `v3` | `79ade1b0108a09296cab4edce196ffe93c37fbdc` | [46356530943](https://github.com/softprops/action-gh-release/actions/runs/46356530943) |
 
-**Post-release result: 7 of 8 consumer runs passed.** Both basic smokes, both draft-reuse checks and both previous-tag release-notes checks passed. The additional concurrent duplicate-upload probe passed using `v3.0.5` and failed using `v3`: one worker received HTTP 404 while updating asset metadata. The tags select the same code, so this is an unresolved concurrency failure, not evidence of tag drift. The successful pre-release runs do not override it.
+**Post-release result: 7 of 8 consumer runs passed.** Both basic smokes, both draft-reuse checks and both previous-tag release-notes checks passed. The additional concurrent duplicate-upload probe passed using `v3.0.5` and failed using `v3`: a worker received a 404 referring to “update a release asset”; the published release then had no assets. The error wording does not establish the HTTP method. Both tags select the same code. This is [upstream #875](https://github.com/softprops/action-gh-release/issues/875), not evidence of tag drift.
 
 | Post-publication check | `v3.0.5` | `v3` |
 | --- | --- | --- |
 | Release and upload smoke | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/46356607901) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/46356618307) |
 | Existing draft reuse | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/46356610547) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/46356620715) |
 | Previous-tag release notes | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/46356615636) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/46356625621) |
-| Concurrent duplicate upload | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/46356613059) | **[failed: asset metadata PATCH returned 404](https://github.com/ruitest2/action-gh-release-test/actions/runs/46356623057)** |
+| Concurrent duplicate upload | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/46356613059) | **[failed: 404 and missing final asset](https://github.com/ruitest2/action-gh-release-test/actions/runs/46356623057)** |
 
 The two concurrency fixtures required explicit removal. Final readback confirmed no release or tag fixtures from any of these eight runs remained.

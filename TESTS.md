@@ -36,6 +36,12 @@ All names below denote files in [`.github/workflows/`](.github/workflows/). The 
 | Legacy | Ordered uploads (not API display order), dotfiles, Unicode and parentheses, DexMetadata, high file counts, and Gitea replacement on both supported fixture versions | `repro-preserve-order`, `repro-dotfile`, `repro-unicode-asset`, `repro-paren-asset`, `repro-dm-asset`, `repro-many-files`, `repro-gitea-overwrite` |
 | Policy | Distinguish a blocked tag from unrelated authentication failure. Each mode verifies the precise rejection and absence of leftover state. | `repro-blocked-tag` |
 
+### Same-name assets: acceptance vs observation
+
+`qualify-assets` is the [#875](https://github.com/softprops/action-gh-release/issues/875) acceptance test: one publisher owns the tag. Its Linux job uploads absent names with overwrite enabled and disabled; then it checks replacement and skip with both identical and different bytes. Each checkpoint compares the canonical release ID, the complete asset inventory, action output IDs and downloaded bytes. A skip must retain the original ID; a replacement must return the new ID. Unrelated assets must not change.
+
+`repro-duplicate-asset` observes independent publishers; a green sample does **not** make concurrent replacement supported. Both worker receipts must identify the same published release, and the final asset ID and downloaded bytes must match one submitted payload. Missing receipts, failed workers, an empty inventory or a wrong download fail the observation. Inspect the pre-cleanup summary for extra drafts separately. For production, collect build outputs and publish them from one job; across runs that target the same tag, serialize the publishers as well.
+
 ## Evidence and cleanup
 
 - Inspect assertion steps, not just the run icon. Known differences may be expected **only** on their exact baseline SHA. Record first failures and repaired reruns separately; a shared broken assertion is not evidence that either release works.
