@@ -104,12 +104,27 @@ def clean_retained(tags):
              drafts_removed=sum(row[0] == tag and row[2] == "true" for row in matched), cleanup="verified")
 
 
+def get_run(run_id):
+    # A successful dispatch can return its URL before the run is readable.
+    # Retry only this read, never the dispatch or a failed workflow.
+    for delay in (0, 2, 4, 8):
+        if delay:
+            time.sleep(delay)
+        result = subprocess.run(["gh", "api", f"repos/{REPO}/actions/runs/{run_id}"],
+                                capture_output=True, text=True)
+        if result.returncode == 0:
+            return json.loads(result.stdout)
+        if "(HTTP 404)" not in result.stderr:
+            raise RuntimeError(f"failed to read run {run_id}; check gh access before continuing")
+    raise RuntimeError(f"dispatched run {run_id} not visible; inspect its URL before retrying")
+
+
 def collect(pending, ref):
     ok = True
     tags = set()
     while pending:
         for run_id, (name, inputs) in list(pending.items()):
-            run = api(f"repos/{REPO}/actions/runs/{run_id}")
+            run = get_run(run_id)
             if run["status"] != "completed":
                 continue
             if (str(run["id"]) != run_id or run["path"] != f".github/workflows/{name}.yml"
