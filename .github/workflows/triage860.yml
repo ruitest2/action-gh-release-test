@@ -14,7 +14,7 @@ jobs:
           - lane: baseline
             ref: 4c1fd1c596a30518d67422abc14a7545e42fbae4
           - lane: repaired
-            ref: 239cae987a51fa2c1b2322902a892035c70d5b24
+            ref: 341e7def66181766f0c97e799a8f0bf757ff321b
     env:
       TAG: triage860-${{ matrix.lane }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
