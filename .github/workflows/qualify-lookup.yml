@@ -1,0 +1,115 @@
+name: qualify-lookup
+run-name: qualify-lookup ${{ inputs.action_ref || 'v3.0.4 control' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      action_ref:
+        description: Exact 40-hex softprops/action-gh-release commit
+        type: string
+        required: true
+  workflow_call:
+    inputs:
+      action_ref:
+        type: string
+        required: true
+  pull_request:
+    paths:
+      - .github/workflows/qualify-lookup.yml
+      - scripts/qualify-lookup.*
+      - scripts/gitea-overwrite-harness.sh
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # Includes pipefail for assertions piped to the run summary.
+
+jobs:
+  lookup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [inventory, github, gitea]
+    env:
+      BASELINE_REF: 8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4, before metadata-only lookup
+      TAG_NAME: qualify-lookup-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          persist-credentials: false
+      - name: Select immutable action ref
+        env:
+          REQUESTED: ${{ inputs.action_ref }}
+        run: |
+          ref=$REQUESTED
+          if [[ -z $ref && $GITHUB_EVENT_NAME == pull_request ]]; then ref=$BASELINE_REF; fi
+          [[ $ref =~ ^[0-9a-f]{40}$ ]]
+          echo "ACTION_REF=$ref" >> "$GITHUB_ENV"
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          repository: softprops/action-gh-release
+          ref: ${{ env.ACTION_REF }}
+          path: action-under-test
+          persist-credentials: false
+      - name: Verify checkout, entry point and bundle bytes
+        working-directory: action-under-test
+        run: |
+          test "$(git rev-parse HEAD)" = "$ACTION_REF"
+          test "$(yq -r .runs.main action.yml)" = dist/index.js
+          test "$(yq -r .runs.using action.yml)" = node24
+          blob=$(git rev-parse "$ACTION_REF:dist/index.js")
+          test "$(git hash-object dist/index.js)" = "$blob"
+          echo "action=$ACTION_REF bundle=$blob runtime=node24" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: matrix.lane != 'github'
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Exercise synthetic 200-release, page-two duplicate-draft inventory
+        if: matrix.lane == 'inventory'
+        run: node scripts/qualify-lookup.inventory.mjs action-under-test/dist/index.js | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Discover missing tag on real GitHub with read-only token
+        if: matrix.lane == 'github'
+        id: missing
+        continue-on-error: true # The oracle below requires a specific denied create after successful discovery.
+        uses: ./action-under-test
+        env:
+          NODE_OPTIONS: --require=${{ github.workspace }}/scripts/qualify-lookup.trace.cjs
+          LOOKUP_TRACE: ${{ runner.temp }}/lookup.trace
+        with:
+          tag_name: ${{ env.TAG_NAME }}
+          draft: true
+      - name: Assert GitHub discovery transport, 403 and missing tag
+        if: matrix.lane == 'github'
+        env:
+          ACTION_OUTCOME: ${{ steps.missing.outcome }}
+          LOOKUP_TRACE: ${{ runner.temp }}/lookup.trace
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/qualify-lookup.trace.cjs github | tee -a "$GITHUB_STEP_SUMMARY"
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG_NAME")
+          test "$status" = 404
+      - name: Exercise the real Gitea release and replacement lifecycle
+        if: matrix.lane == 'gitea'
+        env:
+          NODE_OPTIONS: --require=${{ github.workspace }}/scripts/qualify-lookup.trace.cjs
+          LOOKUP_TRACE: ${{ runner.temp }}/lookup.trace
+          ACTION_REPOSITORY: softprops/action-gh-release
+          GITEA_VERSION: 1.26.4
+          EXPECTED_SECOND_RUN: success
+          KEEP_CONTAINER_LOGS: 'false'
+        run: scripts/gitea-overwrite-harness.sh
+      - name: Assert REST discovery on Gitea and container removal
+        if: matrix.lane == 'gitea'
+        env:
+          LOOKUP_TRACE: ${{ runner.temp }}/lookup.trace
+        run: |
+          node scripts/qualify-lookup.trace.cjs gitea | tee -a "$GITHUB_STEP_SUMMARY"
+          name="action-gh-release-gitea-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          remaining=$(docker container ls -aq --filter "name=^/$name$")
+          test -z "$remaining"
