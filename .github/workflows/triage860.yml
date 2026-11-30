@@ -12,9 +12,9 @@ jobs:
       matrix:
         include:
           - lane: baseline
-            ref: 4c1fd1c596a30518d67422abc14a7545e42fbae4
+            ref: 8f0b0bad505fbdff5185a9ca4da9e3c0d5228978
           - lane: repaired
-            ref: 341e7def66181766f0c97e799a8f0bf757ff321b
+            ref: 45a868eabf7681898b2be252339ee36813f5dab2
     env:
       TAG: triage860-${{ matrix.lane }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
