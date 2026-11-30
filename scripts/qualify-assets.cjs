@@ -1,0 +1,118 @@
+const assert = require('node:assert/strict');
+const { execFileSync, spawnSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const { deleteTagIfExists, writeJsonSummary } = require('./release-harness.js');
+
+const { ACTION_REF, TAG } = process.env;
+const baseline = '8a0cd651e5b2365bd640854a3fa5dfc70e4875f3'; // v3.0.4 peeled
+const dir = 'action-under-test';
+const bundle = path.join(dir, 'dist/index.js');
+const inputs = ['keep.bin', 'overlap/one.bin', 'left/shared.bin', 'right/shared.bin', 'replacement/shared.bin'];
+const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+
+async function prepare(core) {
+  assert.match(ACTION_REF, /^[a-f0-9]{40}$/);
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], {encoding: 'utf8'}).trim();
+  assert.equal(git('rev-parse', 'HEAD'), ACTION_REF);
+  for (const file of ['action.yml', 'package.json', 'dist/index.js']) {
+    assert.equal(git('hash-object', file), git('rev-parse', `HEAD:${file}`), `checkout differs: ${file}`);
+  }
+  const manifest = fs.readFileSync(path.join(dir, 'action.yml'), 'utf8');
+  assert.match(manifest, /^runs:\s*\n\s+using:\s*['"]?node24['"]?\s*\n\s+main:\s*['"]?dist\/index\.js['"]?\s*$/m);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'package.json'))).engines.node, '>=24');
+  assert.equal(process.versions.node.split('.')[0], '24', 'expected hosted runner Node 24');
+  for (const [index, file] of inputs.entries()) {
+    fs.mkdirSync(path.dirname(`fixture/${file}`), {recursive: true});
+    // Binary, same-length payloads that identify the producing path and run.
+    fs.writeFileSync(`fixture/${file}`, Buffer.concat([Buffer.from([0, 255, 128, index]), Buffer.from(TAG)]));
+  }
+  await writeJsonSummary(core, 'Action under test', {action_ref: ACTION_REF, bundle_sha256: hash(fs.readFileSync(bundle)),
+    runner: process.env.RUNNER_OS, platform: process.platform, arch: process.arch, hosted_node: process.version, tag: TAG});
+}
+
+// Paginate so an unpublished draft left behind by a failed action is not missed.
+async function matchingReleases(github, coords) {
+  const releases = await github.paginate(github.rest.repos.listReleases, {...coords, per_page: 100},
+    page => page.data.filter(release => release.tag_name === TAG));
+  return releases;
+}
+
+async function reserve(github, context) {
+  const coords = context.repo;
+  assert.equal(`${coords.owner}/${coords.repo}`, 'ruitest2/action-gh-release-test');
+  assert.match(TAG, /^qual-assets-\d+-\d+-(ubuntu|windows|macos)-latest$/);
+  assert.equal((await matchingReleases(github, coords)).length, 0, 'fixture tag already has releases');
+  const {data: ref} = await github.rest.git.getRef({...coords, ref: `heads/${context.payload.repository.default_branch}`});
+  // createRef fails on collision; only a successful reservation authorizes cleanup.
+  await github.rest.git.createRef({...coords, ref: `refs/tags/${TAG}`, sha: ref.object.sha});
+}
+
+async function upload(core) {
+  // Use the same hosted Node 24 as a node24 action, against the real API. Capture
+  // the bundle's upload receipts: GitHub stores only the final asset for a name.
+  const child = spawnSync(process.execPath, [bundle], {encoding: 'utf8', env: {...process.env,
+    INPUT_TAG_NAME: TAG, INPUT_PRERELEASE: 'true', INPUT_MAKE_LATEST: 'false', INPUT_WORKING_DIRECTORY: 'fixture',
+    INPUT_PRESERVE_ORDER: 'true', INPUT_FAIL_ON_UNMATCHED_FILES: 'true', INPUT_OVERWRITE_FILES: 'true',
+    INPUT_FILES: ['overlap/*.bin', 'overlap/one.bin', 'left/shared.bin', 'right/shared.bin'].join('\n')}});
+  if (child.error) throw child.error;
+  process.stdout.write(child.stdout);
+  process.stderr.write(child.stderr);
+  assert.equal(child.status, 0, 'committed action bundle failed');
+  const receipts = Array.from(child.stdout.matchAll(/✅ Uploaded (one\.bin|shared\.bin)\r?$/gm), match => match[1]);
+  // Only v3.0.4 is allowed to perform the extra upload on the overlapping path.
+  const expected = ACTION_REF === baseline ? ['one.bin', 'one.bin', 'shared.bin', 'shared.bin'] : ['one.bin', 'shared.bin', 'shared.bin'];
+  assert.deepEqual(receipts, expected, 'unexpected upload count/order');
+  await writeJsonSummary(core, 'Successful uploads in order', receipts);
+}
+
+async function inspect(stage, github, context, core) {
+  const coords = context.repo;
+  const {data: release} = await github.rest.repos.getReleaseByTag({...coords, tag: TAG});
+  assert.equal(release.draft, false);
+  assert.equal(release.prerelease, true);
+  assert.equal(release.id, Number(process.env.RELEASE_ID));
+  assert.equal(release.id, Number(process.env.ACTION_ID));
+  const assets = await github.paginate(github.rest.repos.listReleaseAssets, {...coords, release_id: release.id, per_page: 100});
+  const expectedPaths = {'keep.bin': inputs[0], 'one.bin': inputs[1], 'shared.bin': stage === 'overlap' ? inputs[3] : inputs[4]};
+  assert.deepEqual(assets.map(asset => asset.name).sort(), Object.keys(expectedPaths).sort());
+  const ids = Object.fromEntries(assets.map(asset => [asset.name, asset.id]));
+  const output = JSON.parse(process.env.ASSETS_OUTPUT);
+  const uploaded = stage === 'overlap' ? ['one.bin', 'shared.bin'] : stage === 'replace' ? ['shared.bin'] : [];
+  assert.deepEqual(output.map(asset => asset.name).sort(), uploaded);
+  for (const asset of output) assert.equal(asset.id, ids[asset.name]);
+  const prior = 'fixture/previous.json';
+  if (stage === 'overlap') {
+    const seed = JSON.parse(process.env.SEED_OUTPUT);
+    assert.deepEqual(seed.map(asset => [asset.name, asset.id]), [['keep.bin', ids['keep.bin']]]);
+  } else {
+    const previous = JSON.parse(fs.readFileSync(prior));
+    for (const name of Object.keys(ids)) {
+      if (name === 'shared.bin' && stage === 'replace') assert.notEqual(ids[name], previous[name], 'replacement retained old ID');
+      else assert.equal(ids[name], previous[name], `${name} ID changed`);
+    }
+  }
+  const evidence = [];
+  for (const asset of assets) {
+    const expected = fs.readFileSync(`fixture/${expectedPaths[asset.name]}`);
+    const {data} = await github.rest.repos.getReleaseAsset({...coords, asset_id: asset.id, headers: {accept: 'application/octet-stream'}});
+    const actual = Buffer.from(data);
+    assert.deepEqual(actual, expected, `download mismatch: ${asset.name}`);
+    evidence.push({name: asset.name, id: asset.id, bytes: actual.length, sha256: hash(actual)});
+  }
+  fs.writeFileSync(prior, JSON.stringify(ids));
+  await writeJsonSummary(core, stage, {tag: TAG, release_id: release.id, release_url: release.html_url, uploaded, evidence});
+}
+
+async function cleanup(github, context, core) {
+  const coords = context.repo;
+  const found = await matchingReleases(github, coords);
+  for (const release of found) await github.rest.repos.deleteRelease({...coords, release_id: release.id});
+  await deleteTagIfExists({github, ...coords, tag: TAG});
+  assert.deepEqual(await matchingReleases(github, coords), []);
+  await assert.rejects(github.rest.git.getRef({...coords, ref: `tags/${TAG}`}), {status: 404});
+  await writeJsonSummary(core, 'Fixture absence verified', {tag: TAG, deleted_release_ids: found.map(release => release.id)});
+}
+
+module.exports = {prepare, reserve, upload, inspect, cleanup};
