@@ -1,35 +1,51 @@
-# action-gh-release-test Scenario Matrix
+# Qualifying a release
 
-This repository is the external regression harness for `softprops/action-gh-release`.
-Use this file as the contract-level map of major user-facing behaviors to the workflows
-that verify them.
+Use a trusted checkout of testbed `main`, Python 3.9+, and an authenticated `gh` that returns a run URL from `gh workflow run`. Run the previous stable first. For an annotated tag, use the **peeled commit**, not the tag object's SHA. The candidate must be the final commit in upstream `master`; replace the candidate **and rerun** if it changes.
 
-## How To Use This Matrix
+```bash
+set -e -o pipefail
+repo=https://github.com/softprops/action-gh-release.git
+previous=v3.0.4              # choose the actual previous stable release
+stable=$(git ls-remote "$repo" "refs/tags/$previous^{}" | cut -f1)
+test -n "$stable" || stable=$(git ls-remote "$repo" "refs/tags/$previous" | cut -f1)
+candidate=$(git ls-remote "$repo" refs/heads/master | cut -f1)
+python3 scripts/qualify.py "$candidate" --list
+for sha in "$stable" "$candidate"; do
+  python3 scripts/qualify.py "$sha" | tee "$sha.core.jsonl"
+  # Only after explicit approval of the two run-owned tag-policy checks:
+  python3 scripts/qualify.py "$sha" --suite policy | tee "$sha.policy.jsonl"
+done
+```
 
-- Run workflows from `main` and pass the exact upstream `action_repository` and `action_ref` under test.
-- Treat released upstream `v3.0.2` as the default baseline for the matrix unless you are intentionally validating a newer exact ref.
-- Prefer the smallest workflow that directly proves the behavior you changed.
-- Update this file when a user-facing behavior gets a new regression workflow or when an existing workflow's responsibility changes.
-- Keep issue-level workflow notes in `AGENTS.md`; keep the major scenario inventory here.
-- Do not treat retained historical test tags, releases, or uploaded assets as accidental clutter. They are part of the harness evidence set unless a maintainer explicitly decides to clean them.
+The driver dispatches reviewed workflows on testbed `main`. It reports exact URLs as it dispatches, then the harness SHA, run attempt, and conclusion. A non-success conclusion or cleanup error exits nonzero. `--suite isolated`, `--suite legacy`, and `--suite contracts` select parts of the default gate; `--list` performs no API calls. The `isolated` group requires an idle testbed: do not run the two refs concurrently. If a dispatch response is ambiguous, find the existing run before retrying.
 
-## Major User-Facing Scenarios
+## Scenario ownership
 
-| Scenario | Primary workflow(s) | Notes |
+All names below denote files in [`.github/workflows/`](.github/workflows/). The driver is the executable case inventory; this table explains what each group proves.
+
+| Group | Scenarios | Workflows |
 | --- | --- | --- |
-| Basic tag-triggered release creation and asset upload | [.github/workflows/e2e.yml](.github/workflows/e2e.yml) | Dual-mode smoke. Tag pushes verify the default released-baseline path on `v3.0.2`; `workflow_dispatch` verifies an exact upstream ref through a checked-out `action-under-test` copy without editing the workflow, then removes its disposable release and tag. |
-| Release-linked discussion creation | [.github/workflows/repro-release-discussion.yml](.github/workflows/repro-release-discussion.yml) | Primary verifier for `discussion_category_name`. This repo keeps Discussions enabled with the default `Announcements` category so exact-ref runs can compare historical-good, released-broken, and fix-under-test behavior. |
-| Existing release update by tag | [.github/workflows/repro-append-body.yml](.github/workflows/repro-append-body.yml), [.github/workflows/repro-omit-name.yml](.github/workflows/repro-omit-name.yml), [.github/workflows/repro-existing-release-ref-tag.yml](.github/workflows/repro-existing-release-ref-tag.yml) | Covers update-in-place behavior, omitted fields, and `tag_name: refs/tags/...` normalization. |
-| Existing draft reuse and finalization | [.github/workflows/repro-existing-draft.yml](.github/workflows/repro-existing-draft.yml) | Run with `draft_mode: keep` to keep the seeded draft and `draft_mode: publish` to publish it after upload. |
-| Prerelease publishing and release-event behavior | [.github/workflows/trigger-prerelease.yml](.github/workflows/trigger-prerelease.yml), [.github/workflows/observe-prereleased.yml](.github/workflows/observe-prereleased.yml), [.github/workflows/observe-published.yml](.github/workflows/observe-published.yml) | Requires the `ACTION_GH_RELEASE_TRIGGER_TOKEN` secret so GitHub will fire downstream release-event workflows. The trigger workflow summary records the created release URL plus observer run URLs. |
-| New prerelease, existing-draft, and moving-tag prerelease transitions | [.github/workflows/repro-draft-false.yml](.github/workflows/repro-draft-false.yml) | Covers new prerelease creation, existing-draft publication with omitted/null/false/true `draft` inputs, and the upstream `#772` lifecycle where a published prerelease keeps its release ID after its Git tag is replaced. |
-| Immutable release compatibility | [.github/workflows/repro-draft-false.yml](.github/workflows/repro-draft-false.yml), [.github/workflows/repro-existing-draft.yml](.github/workflows/repro-existing-draft.yml), [.github/workflows/trigger-prerelease.yml](.github/workflows/trigger-prerelease.yml) | Use `gh api -H 'X-GitHub-Api-Version: 2022-11-28' -X PUT repos/ruitest2/action-gh-release-test/immutable-releases` before immutable runs and the matching `-X DELETE` call afterward if you need mutable-only checks. Run `repro-draft-false.yml` with `expected_release_outcome: failure` to capture the immutable prerelease limitation and `repro-existing-draft.yml` with `draft_mode: publish` to confirm seeded draft publication still works. |
-| Concurrent same-tag creation and finalization races | [.github/workflows/repro-race.yml](.github/workflows/repro-race.yml), [.github/workflows/repro-finalize-race.yml](.github/workflows/repro-finalize-race.yml) | Covers duplicate-release races and draft-finalization races. |
-| Blocked tag creation and orphan-draft cleanup | [.github/workflows/repro-blocked-tag.yml](.github/workflows/repro-blocked-tag.yml) | `blocked-tag` is the successful exact-diagnostic regression verifier. `invalid-action-token` is an expected failing control that successfully creates the ruleset and executes the action, rejects the unrelated authentication failure, and post-verifies release, tag, and ruleset cleanup. The original exercise attempt is preserved for failed-job reruns. Requires `ACTION_GH_RELEASE_TRIGGER_TOKEN`. |
-| Duplicate asset upload, overwrite, and renamed-asset handling | [.github/workflows/repro-duplicate-asset.yml](.github/workflows/repro-duplicate-asset.yml) | Reuse `asset_name` and `expected_display_name` inputs for both plain filenames and GitHub-renamed assets such as `.config`. |
-| Gitea release asset overwrite | [.github/workflows/repro-gitea-overwrite.yml](.github/workflows/repro-gitea-overwrite.yml) | Runs the bundled action twice against an ephemeral pinned Gitea instance and verifies replacement contents for upstream issue `#803`. |
-| Asset outputs contract | [.github/workflows/repro-assets-output.yml](.github/workflows/repro-assets-output.yml), [.github/workflows/repro-assets-output-windows.yml](.github/workflows/repro-assets-output-windows.yml) | Linux is the primary full-contract verifier for `outputs.assets`, `outputs.url`, `outputs.id`, and `outputs.upload_url`. Windows is a narrower `outputs.assets` population smoke. |
-| Remote repository targeting and token selection | [.github/workflows/repro-remote-repo.yml](.github/workflows/repro-remote-repo.yml), [.github/workflows/repro-token-precedence.yml](.github/workflows/repro-token-precedence.yml), [.github/workflows/repro-empty-token.yml](.github/workflows/repro-empty-token.yml) | Covers alternate repository selection, omitted/empty/invalid discussion categories, valid versus inaccessible tokens, Windows and Ubuntu runners, and explicit-token precedence. `repro-remote-repo.yml` uses the dedicated private, discussions-disabled `ruitest2/action-gh-release-target-no-discussions` repository and always removes its disposable release and tag. |
-| File glob, path, and working-directory style path resolution | [.github/workflows/repro-brace-glob.yml](.github/workflows/repro-brace-glob.yml), [.github/workflows/repro-windows-glob.yml](.github/workflows/repro-windows-glob.yml), [.github/workflows/repro-home-tilde.yml](.github/workflows/repro-home-tilde.yml), [.github/workflows/repro-windows.yml](.github/workflows/repro-windows.yml) | Use `repro-home-tilde.yml` with `path_case: home-tilde` for `~/...` expansion and `path_case: working-directory` for end-to-end `working_directory` resolution. Use the Windows workflows for cross-platform path behavior. |
-| Release metadata options | [.github/workflows/repro-make-latest.yml](.github/workflows/repro-make-latest.yml), [.github/workflows/repro-target-commitish.yml](.github/workflows/repro-target-commitish.yml), [.github/workflows/repro-previous-tag-release-notes.yml](.github/workflows/repro-previous-tag-release-notes.yml), [.github/workflows/repro-body-too-long.yml](.github/workflows/repro-body-too-long.yml) | Covers `make_latest`, `target_commitish`, explicit release-note ranges, and large release bodies. |
-| Unusual asset sets and naming edge cases | [.github/workflows/repro-many-files.yml](.github/workflows/repro-many-files.yml), [.github/workflows/repro-dm-asset.yml](.github/workflows/repro-dm-asset.yml), [.github/workflows/repro-paren-asset.yml](.github/workflows/repro-paren-asset.yml), [.github/workflows/repro-dotfile.yml](.github/workflows/repro-dotfile.yml), [.github/workflows/repro-unicode-asset.yml](.github/workflows/repro-unicode-asset.yml) | Use these when the change could affect unusual asset counts, dotfiles, special characters, or filename normalization. |
+| Contracts | Hosted Linux, Windows and macOS; Node runtime and committed bundle; overlapping globs, replacement, IDs, bytes and reruns | `qualify-assets` |
+| Contracts | Published and draft metadata, historical target, generated/explicit notes, append, idempotence and valid vs denied writes | `qualify-metadata` (the driver invokes its fixture seeder) |
+| Contracts | Bounded missing-tag lookup and pagination on a controlled inventory; real GitHub permission boundary and Gitea fallback | `qualify-lookup` |
+| Isolated | Repo-wide latest selection; updating an existing named release without sending a name | `repro-make-latest`, `repro-omit-name` |
+| Legacy | Basic release creation; draft reuse (keep/publish), prerelease transitions including moving tag; existing-tag update; linked discussion | `e2e`, `repro-existing-draft`, `repro-draft-false`, `repro-existing-release-ref-tag`, `repro-release-discussion` |
+| Legacy | Existing body append, previous-tag notes, large body, explicit target commit | `repro-append-body`, `repro-previous-tag-release-notes`, `repro-body-too-long`, `repro-target-commitish` |
+| Legacy | Concurrent create/finalize; duplicate uploads for ordinary and renamed files; empty input rejection | `repro-race`, `repro-finalize-race`, `repro-duplicate-asset`, `repro-empty-token` |
+| Legacy | Output fields on Linux and Windows; cross-platform paths, home and working-directory resolution | `repro-assets-output`, `repro-assets-output-windows`, `repro-windows`, `repro-windows-glob`, `repro-brace-glob`, `repro-home-tilde` |
+| Legacy | Ordered uploads (not API display order), dotfiles, Unicode and parentheses, DexMetadata, high file counts, and Gitea replacement on both supported fixture versions | `repro-preserve-order`, `repro-dotfile`, `repro-unicode-asset`, `repro-paren-asset`, `repro-dm-asset`, `repro-many-files`, `repro-gitea-overwrite` |
+| Policy | Distinguish a blocked tag from unrelated authentication failure. Each mode verifies the precise rejection and absence of leftover state. | `repro-blocked-tag` |
+
+## Evidence and cleanup
+
+- Inspect assertion steps, not just the run icon. Known differences may be expected **only** on their exact baseline SHA. Record first failures and repaired reruns separately; a shared broken assertion is not evidence that either release works.
+- Record the action SHA, bundle hash, harness SHA, run URLs and cleanup in `docs/action-gh-release-<version>-journal.md`. Preserve sanitized outcomes, not raw logs. For races, record extra drafts before cleanup: a published release existing does not establish uniqueness.
+- Workflows clean their own run-owned state, or the driver removes fixtures retained by older standalone repros after recording the results. It uses full run/attempt tags and verifies release and ref absence. Never delete by prefix or clean the repository wholesale. After an interruption, use the dispatch receipts to identify only your own outstanding fixtures.
+- After publication, resolve the version and major tags independently, compare their peeled commits to the qualified candidate, and dispatch `e2e.yml` **using each tag name**. Check both action checkout revisions, asset assertions and fixture cleanup. Tag-push smoke pinned inside the testbed is not a substitute.
+
+```bash
+for tag in v3.0.5 v3; do
+  git ls-remote "$repo" "refs/tags/$tag" "refs/tags/$tag^{}"
+  gh workflow run e2e.yml -R ruitest2/action-gh-release-test --ref main -f action_ref="$tag"
+done
+```
