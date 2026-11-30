@@ -11,9 +11,7 @@ jobs:
       fail-fast: false
       matrix: &matrix
         include:
-          - {lane: master, ref: 4c1fd1c596a30518d67422abc14a7545e42fbae4, repo: softprops/action-gh-release}
-          - {lane: skip, ref: ec40b04e78c39008f73c4ca3fdf9b51df604c4ed, repo: danoli3/action-gh-release}
-          - {lane: integrated, ref: 35fc1b8f6992d260a034b594e2b21def1d7e51df, repo: softprops/action-gh-release}
+          - {lane: integrated, ref: e7f86112dad58f3ede637636c5b05aded4abb987, repo: softprops/action-gh-release}
     env:
       GH_REPO: ${{ github.repository }}
       OLD: triagemeta-offmain-n4ym8e-${{ matrix.lane }}
@@ -71,7 +69,23 @@ jobs:
         run: |
           title=$(gh release view "$OLD" --json name --jq .name)
           echo "historic title update: outcome=$OUTCOME; actual=$title"
-          if [[ "$OUTCOME" == success ]]; then test "$title" = 'Requested title'; else test "$title" = Original; fi
+          test "$OUTCOME:$title" = 'success:Requested title'
+          test "$(gh api "repos/$GH_REPO/releases/tags/$OLD" --jq .target_commitish)" = 16bac14afebd723a855b9c9838159d51ab720511
+          printf 'must not upload' > denied.txt
+      - name: Attempt an explicitly changed restricted target with an asset
+        uses: ./candidate
+        id: target
+        continue-on-error: true
+        with:
+          tag_name: ${{ env.OLD }}
+          target_commitish: 1d2edaae843b34bbb42ad46258519b83089f7cce
+          files: denied.txt
+      - name: Verify denied metadata precedes upload
+        env: {GH_TOKEN: '${{ github.token }}', OUTCOME: '${{ steps.target.outcome }}'}
+        run: |
+          state=$(gh api "repos/$GH_REPO/releases/tags/$OLD")
+          jq -e '.target_commitish=="16bac14afebd723a855b9c9838159d51ab720511" and .name=="Requested title" and ([.assets[].name]|index("denied.txt")|not)' <<< "$state"
+          test "$OUTCOME" = failure
       - name: Create prerelease with generated notes and an asset
         id: create
         uses: ./candidate
