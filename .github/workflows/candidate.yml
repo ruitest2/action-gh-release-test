@@ -1,0 +1,57 @@
+name: Reviewed upstream candidate
+run-name: candidate PR ${{ inputs.pr }} ${{ inputs.action_ref }} on ${{ inputs.base }}
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Upstream PR number
+        required: true
+        type: string
+      action_ref:
+        description: Approved full upstream head SHA
+        required: true
+        type: string
+      base:
+        description: Current full master SHA
+        required: true
+        type: string
+
+permissions: {}
+jobs:
+  admit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: await require('./scripts/admit-candidate.cjs')(github, context)
+  assets:
+    needs: admit
+    permissions:
+      contents: write
+    uses: ./.github/workflows/qualify-assets.yml
+    with:
+      action_ref: ${{ inputs.action_ref }}
+  lookup:
+    needs: admit
+    permissions:
+      contents: read
+    uses: ./.github/workflows/qualify-lookup.yml
+    with:
+      action_ref: ${{ inputs.action_ref }}
+  verify:
+    needs: [assets, lookup]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: await require('./scripts/admit-candidate.cjs')(github, context)
