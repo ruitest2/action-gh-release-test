@@ -3,12 +3,12 @@ set -euo pipefail
 
 gitea_url="http://127.0.0.1:3000"
 api_url="${gitea_url}/api/v1"
-container="action-gh-release-gitea-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+container="action-gh-release-gitea-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}${GITEA_SAMPLE:+-$GITEA_SAMPLE}"
 temp_directory="$(mktemp -d)"
 test_user="release-harness"
 test_password="Issue803-Harness-${GITHUB_RUN_ID}!"
 test_repository="release-overwrite"
-tag_name="issue803-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+tag_name="issue803-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}${GITEA_SAMPLE:+-$GITEA_SAMPLE}"
 asset_name="release-asset.txt"
 action_bundle="${ACTION_BUNDLE:-${GITHUB_WORKSPACE}/action-under-test/dist/index.js}"
 
@@ -40,6 +40,9 @@ cleanup() {
   rm -rf "$temp_directory" || exit_code=1
   if [[ "$exit_code" == 0 ]]; then
     echo "Verified removal of the run-owned Gitea container, volumes and credential directory."
+    if [[ -n "${TIMING_FILE:-}" ]]; then
+      printf '%s\n' "$started" "$first_start" "$first_end" "$second_start" "$second_end" "$EPOCHREALTIME" > "$TIMING_FILE" || exit_code=1
+    fi
   fi
   exit "$exit_code"
 }
@@ -147,6 +150,7 @@ download_asset() {
   curl --fail --location --silent --show-error "$download_url" --output "$destination"
 }
 
+started="${EPOCHREALTIME:-}"
 docker run --detach \
   --cidfile "$temp_directory/cid" \
   --name "$container" \
@@ -202,11 +206,13 @@ original_content="original content ${GITHUB_RUN_ID}"
 replacement_content="replacement content ${GITHUB_RUN_ID}"
 printf '%s\n' "$original_content" >"${repository_directory}/${asset_name}"
 
+first_start="${EPOCHREALTIME:-}"
 if ! run_action "${temp_directory}/first-output" "${temp_directory}/first.log"; then
   echo "First action execution failed:" >&2
   sed -n '1,240p' "${temp_directory}/first.log" >&2
   exit 1
 fi
+first_end="${EPOCHREALTIME:-}"
 sed -n '1,240p' "${temp_directory}/first.log"
 
 release_snapshot "${temp_directory}/first-release.json"
@@ -224,9 +230,11 @@ printf '%s\n' "$original_content" >"${temp_directory}/expected-original"
 cmp "${temp_directory}/expected-original" "${temp_directory}/first-download"
 
 printf '%s\n' "$replacement_content" >"${repository_directory}/${asset_name}"
+second_start="${EPOCHREALTIME:-}"
 set +e
 run_action "${temp_directory}/second-output" "${temp_directory}/second.log"
 second_exit_code=$?
+second_end="${EPOCHREALTIME:-}"
 set -e
 sed -n '1,260p' "${temp_directory}/second.log"
 
@@ -262,6 +270,7 @@ fi
 
 download_asset "${temp_directory}/second-release.json" "${temp_directory}/second-download"
 if [[ "$EXPECTED_SECOND_RUN" == "success" ]]; then
+  [[ "$first_asset_id" != "$second_asset_id" ]] || { echo "Expected a new asset ID" >&2; exit 1; }
   printf '%s\n' "$replacement_content" >"${temp_directory}/expected-final"
 else
   printf '%s\n' "$original_content" >"${temp_directory}/expected-final"

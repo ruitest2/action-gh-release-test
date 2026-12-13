@@ -1,0 +1,66 @@
+name: Compare Gitea lifecycle timings
+run-name: Gitea performance ${{ inputs.action_ref }}
+on:
+  workflow_dispatch:
+    inputs:
+      action_ref:
+        description: Full upstream master-history SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['1.24.7', '1.26.4']
+    env:
+      STABLE: 76df9a0d4636bcedaa4271df5a97749b18adabf5
+      REFERENCE: 29f7d8d3776b6e2cd9f5e2807e6e230f893b6f62
+      CANDIDATE: ${{ inputs.action_ref }}
+      GITEA_VERSION: ${{ matrix.version }}
+    steps:
+      - name: Require testbed main and trusted revision ancestry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ $GITHUB_REPOSITORY == ruitest2/action-gh-release-test && $GITHUB_REF == refs/heads/main ]]
+          repo=repos/softprops/action-gh-release
+          master=$(gh api "$repo/commits/master" --jq .sha)
+          for sha in "$STABLE" "$REFERENCE" "$CANDIDATE"; do
+            [[ $sha =~ ^[0-9a-f]{40}$ ]]
+            gh api "$repo/compare/$sha...$master?per_page=1" --jq .status | grep -Ex 'ahead|identical'
+          done
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: softprops/action-gh-release
+          ref: ${{ env.STABLE }}
+          path: stable
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: softprops/action-gh-release
+          ref: ${{ env.REFERENCE }}
+          path: reference
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: softprops/action-gh-release
+          ref: ${{ env.CANDIDATE }}
+          path: candidate
+          persist-credentials: false
+      - name: Pull one shared image before timing clean containers
+        run: docker pull "docker.gitea.com/gitea:$GITEA_VERSION"
+      - name: Time fresh create and overwrite lifecycles
+        run: python3 -B scripts/compare-gitea.py
