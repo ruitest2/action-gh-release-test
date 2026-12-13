@@ -62,6 +62,8 @@ async function inspect(github, context, core) {
     assert.equal(asset.state, 'uploaded');
     const expected = readFileSync(`${ordered ? 'preserve-order' : 'many-files'}/${asset.name}`);
     assert.equal(asset.size, expected.length);
+    assert.equal(receipt.size, asset.size, `output size: ${asset.name}`);
+    assert.equal(receipt.state, asset.state, `output state: ${asset.name}`);
     const digest = `sha256:${hash(expected)}`;
     for (const item of [asset, receipt]) if (item.digest != null) assert.equal(item.digest, digest);
     // Serial readbacks for every omitted provider digest and a deterministic sample otherwise.

@@ -177,10 +177,18 @@ def execute(file, header, plan, resume):
         samples = [r for r in history if r['event'] == 'sample']
         bulk_ids = {r['run_id'] for r in history if r['event'] == 'receipt' and r['workflow'] == BULK}
         require(len(samples) == history[-1]['index'] < len(plan), 'incomplete pause checkpoint')
+        receipts = {r['run_id']: r for r in history if r['event'] == 'receipt'}
+        seen = set()
         for i, sample in enumerate(samples):
-            require(sample['index'] == i and sample['conclusion'] == 'success'
-                    and all(sample[k] == v for k, v in plan[i].items()),
-                    'checkpoint does not match the paired schedule')
+            run_id = sample['run_id']
+            require(isinstance(run_id, str) and re.fullmatch(r'[1-9]\d*', run_id) and run_id not in seen,
+                    'invalid or repeated checkpoint run')
+            seen.add(run_id)
+            receipt = dict(index=i, **plan[i], run_id=run_id, url=f'https://github.com/{q.REPO}/actions/runs/{run_id}')
+            require(receipts.get(run_id) == dict(event='receipt', **receipt), 'checkpoint receipt mismatch')
+            # Only re-read the original run. Never redispatch a measured write.
+            require(collect(receipt, header['harness_sha']) is None and sample['conclusion'] == 'success'
+                    and all(sample[k] == v for k, v in receipt.items()), 'checkpoint evidence changed')
     else:
         record('plan', **header)
     row = {}

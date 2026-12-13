@@ -59,6 +59,7 @@ function validateRow(row, role, scenario, build, limit, base) {
   assert.equal(row.fault, faults[scenario] ?? 0, `${id}: wrong fault`);
   if (scenario === 'limited_fds') assert.equal(row.fdLimit, 64);
   if (scenario === 'memory_limited') assert.equal(row.heapLimitMiB, 64);
+  if (scenario === 'limited_cpu') assert.ok(Number.isFinite(row.pausedMs) && row.pausedMs > 0, `${id}: no CPU pauses`);
   if (scenario === 'stall') assert.ok(row.stallMs >= 250);
   for (const key of ['totalBytes', 'peakRssKiB', 'peakOpenFiles', 'opened', 'requests', 'peakActive', 'peakLargeActive',
     'uploads', 'accepted', 'acceptedBytes', 'rejected', 'notSent', 'emfile', 'socketEmfile']) {
@@ -87,7 +88,7 @@ function validateRow(row, role, scenario, build, limit, base) {
       `${id}: unexpected exhaustion`);
   } else if (row.fault) {
     assert.ok(row.accepted >= 2 && row.acceptedBytes < row.totalBytes, `${id}: missing partial failure`);
-    if (limit) assert.ok(row.activeAtError === 0 && row.uploads <= limit + 2, `${id}: did not stop and drain`);
+    if (limit) assert.ok(row.activeAtError === 0 && row.opened <= limit + 2, `${id}: did not stop and drain`);
   } else {
     assert.equal(row.accepted, row.count, `${id}: incomplete uploads`);
     assert.equal(row.acceptedBytes, row.totalBytes, `${id}: incomplete bytes`);
