@@ -45,7 +45,7 @@ async function matchingReleases(github, coords, tag) {
     page => page.data.filter(release => release.tag_name === tag));
 }
 
-// Only for the asset suites that established absence/ownership before writing.
+// Only for suites that established absence/ownership before writing.
 async function cleanupAssetFixture(github, context, core, tag) {
   const coords = context.repo;
   assert.equal(`${coords.owner}/${coords.repo}`, 'ruitest2/action-gh-release-test');
@@ -53,8 +53,15 @@ async function cleanupAssetFixture(github, context, core, tag) {
   assert.match(attempt, /^\d+$/);
   assert.ok(Number.isSafeInteger(context.runId));
   const os = {Linux: 'ubuntu', Windows: 'windows', macOS: 'macos'}[process.env.RUNNER_OS];
-  assert.ok(os && (tag === `qual-assets-${context.runId}-${attempt}-${os}-latest` ||
-    tag === `v740.${context.runId}.${attempt}`), 'not this run/attempt/runner fixture');
+  const smoke = context.workflow === 'e2e' && context.eventName === 'workflow_dispatch';
+  if (smoke) {
+    assert.equal(tag, `ve2e.${context.runId}.${attempt}`);
+    const ref = await github.rest.git.getRef({...coords, ref: `tags/${tag}`});
+    assert.equal(ref.data.object.sha, context.sha, 'ref moved; inspect before cleanup');
+  } else {
+    assert.ok(os && (tag === `qual-assets-${context.runId}-${attempt}-${os}-latest` ||
+      tag === `v740.${context.runId}.${attempt}`), 'not this run/attempt/runner fixture');
+  }
   const found = await matchingReleases(github, coords, tag);
   for (const {id} of found) {
     const params = {...coords, release_id: id};

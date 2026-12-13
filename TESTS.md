@@ -73,6 +73,8 @@ All names below denote files in [`.github/workflows/`](.github/workflows/). The 
 
 ## Evidence and cleanup
 
+Manual `e2e.yml` runs use testbed `main` and a checked-out upstream master-history commit (full SHA or a release tag). They reserve `ve2e.<run>.<attempt>` before executing the action. Arbitrary release-tag overrides are not supported: do not reuse a real tag as a smoke fixture. Only a successful reservation authorizes cleanup. A changed ref or release identity requires inspection, not forced deletion.
+
 - Inspect assertion steps, not just the run icon. Known differences may be expected **only** on their exact baseline SHA. Record first failures and repaired reruns separately; a shared broken assertion is not evidence that either release works.
 - Record the action SHA, bundle hash, harness SHA, run URLs and cleanup in `docs/action-gh-release-<version>-journal.md`. Preserve sanitized outcomes, not raw logs. For races, record extra drafts before cleanup: a published release existing does not establish uniqueness.
 - Workflows clean their own run-owned state, or the driver removes fixtures retained by older standalone repros after recording the results. It uses full run/attempt tags and verifies release and ref absence. Never delete by prefix or clean the repository wholesale. After an interruption, use the dispatch receipts to identify only your own outstanding fixtures.
