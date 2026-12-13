@@ -81,6 +81,20 @@ async function inspect(stage, github, context, core) {
   for (const asset of output) assert.equal(asset.id, ids[asset.name]);
   const prior = 'fixture/previous.json';
   if (stage === 'overlap') {
+    const manifest = fs.readFileSync(path.join(dir, 'action.yml'), 'utf8');
+    const declared = manifest.split(/^outputs:\s*$/m)[1].split(/^runs:/m)[0];
+    if (/^  created:/m.test(declared)) {
+      assert.equal(process.env.SEED_CREATED, 'true', 'new prerelease did not claim creation');
+      assert.equal(process.env.REUSED_CREATED, 'false', 'rerun claimed creation');
+      assert.equal(process.env.SEED_TAG, release.tag_name);
+      assert.equal(process.env.REUSED_TAG, release.tag_name);
+    }
+    const normalized = value => value.replace(/\r\n/g, '\n');
+    assert.equal(normalized(release.body), `Release notes for ${TAG}\nUnicode: 東京`);
+    if (/^  body:/m.test(declared)) {
+      assert.equal(normalized(process.env.SEED_BODY), normalized(release.body));
+      assert.equal(normalized(process.env.REUSED_BODY), normalized(release.body));
+    }
     const seed = JSON.parse(process.env.SEED_OUTPUT);
     assert.deepEqual(seed.map(asset => [asset.name, asset.id]), [['keep.bin', ids['keep.bin']]]);
   } else {

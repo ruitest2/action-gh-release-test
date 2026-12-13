@@ -58,6 +58,9 @@ jobs:
           prerelease: true
           make_latest: false
           fail_on_unmatched_files: true
+          body: |-
+            Release notes for ${{ env.TAG }}
+            Unicode: 東京
           files: fixture/keep.bin
       - name: Exercise overlapping paths and ordered basename collisions; count uploads
         id: overlap
@@ -70,6 +73,12 @@ jobs:
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         env:
           SEED_OUTPUT: ${{ steps.seed.outputs.assets }}
+          SEED_CREATED: ${{ steps.seed.outputs.created }}
+          SEED_TAG: ${{ steps.seed.outputs.tag_name }}
+          SEED_BODY: ${{ steps.seed.outputs.body }}
+          REUSED_CREATED: ${{ steps.overlap.outputs.created }}
+          REUSED_TAG: ${{ steps.overlap.outputs.tag_name }}
+          REUSED_BODY: ${{ steps.overlap.outputs.body }}
           ASSETS_OUTPUT: ${{ steps.overlap.outputs.assets }}
           RELEASE_ID: ${{ steps.seed.outputs.id }}
           ACTION_ID: ${{ steps.overlap.outputs.id }}
