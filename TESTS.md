@@ -64,6 +64,10 @@ done
 
 The driver dispatches reviewed workflows on testbed `main`. It reports exact URLs as it dispatches, then the harness SHA, run attempt, and conclusion. A non-success conclusion or cleanup error exits nonzero. `--suite isolated`, `--suite legacy`, and `--suite contracts` select parts of the default gate; `--list` performs no API calls. The `isolated` group requires an idle testbed: do not run the two refs concurrently. If a dispatch response is ambiguous, find the existing run before retrying.
 
+## Upload integrity gate
+
+On reviewed candidates, the loopback job also runs `node scripts/integrity.mjs "$ABSOLUTE_ACTION_CHECKOUT" "$SHA"`. Run it again against the final master checkout. It expects the v3.1.0 output and integrity contract, not v3.0.6. The server keeps submitted payloads independent from response metadata, then checks actual downloads, IDs, failure diagnostics and mutation counts. A failed POST is not a receipt even if a stale list shows identical bytes. A real receipt may have no digest; a confirmed SHA-256 mismatch fails. The combined-output case exercises step output files above the job output budget, not promotion of an oversized job output.
+
 ## Optional ambiguity observation
 
 `OBSERVE_AMBIGUOUS_UPLOAD=1 node scripts/faults.mjs "$ABSOLUTE_ACTION_CHECKOUT" "$SHA"` models a failed upload followed by a same-name, equal-size asset belonging to a different writer. It compares actual downloaded bytes. A mismatch **fails** the observation, not the supported single-publisher suite. This is not a reason to delete the other asset or retry its replacement.

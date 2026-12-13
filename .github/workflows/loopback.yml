@@ -39,4 +39,11 @@ jobs:
       - name: Verify transport, recovery, outputs and resource use
         run: |
           node scripts/faults.mjs "$PWD/action-under-test" "$ACTION_REF"
-          node scripts/resources.mjs "$PWD/action-under-test" "$ACTION_REF" --csv
+          limits=()
+          if [[ $ACTION_REF != 76df9a0d4636bcedaa4271df5a97749b18adabf5 ]]; then
+            limits=(--expect-limit 8)
+          fi
+          node scripts/resources.mjs "$PWD/action-under-test" "$ACTION_REF" --csv "${limits[@]}"
+      - name: Check upload receipts, provider integrity and combined step outputs
+        if: inputs.action_ref != ''
+        run: node scripts/integrity.mjs "$PWD/action-under-test" "$ACTION_REF"
