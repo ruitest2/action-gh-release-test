@@ -21,7 +21,12 @@ async function committed(path) {
   assert.equal(blob, git('rev-parse', `${sha}:${path}`), `checkout differs: ${path}`);
   return bytes;
 }
-assert.match((await committed('action.yml')).toString(),
+const manifest = (await committed('action.yml')).toString();
+const declared = manifest.split(/^outputs:\s*$/m)[1].split(/^runs:/m)[0];
+const lifecycle = /^  created:/m.test(declared);
+const finalBody = /^  body:/m.test(declared);
+assert.equal(lifecycle, /^  tag_name:/m.test(declared));
+assert.match(manifest,
   /^runs:\s*\n\s+using:\s*['"]?node24['"]?\s*\n\s+main:\s*['"]?dist\/index\.js['"]?\s*$/m);
 const bundle = await committed('dist/index.js');
 console.log(JSON.stringify({ sha, node: process.version, bundle_sha256: createHash('sha256').update(bundle).digest('hex') }));
@@ -108,7 +113,7 @@ async function run(scenario, route, inputs = {}) {
       assert.equal(errors.length, 1, 'expected one final ::error:: diagnostic');
       assert.match(errors[0], expected);
     },
-    succeeded(rel) {
+    succeeded(rel, created = false) {
       assert.equal(code, 0, `${scenario}: expected success`);
       assert.deepEqual(errors, []);
       const outputs = Object.fromEntries([...text.matchAll(/^(\w+)<<([^\r\n]+)\r?\n([\s\S]*?)\r?\n\2\r?$/gm)]
@@ -116,9 +121,67 @@ async function run(scenario, route, inputs = {}) {
       assert.equal(outputs.id, String(rel.id));
       assert.equal(outputs.url, rel.html_url);
       assert.equal(outputs.upload_url, rel.upload_url);
+      if (lifecycle) {
+        assert.equal(outputs.created, String(created));
+        assert.equal(outputs.tag_name, rel.tag_name);
+      }
+      if (finalBody) assert.equal(outputs.body, rel.body ?? '');
       return JSON.parse(outputs.assets);
     },
   };
+}
+
+async function outputContract() {
+  const text = 'First line\n\n第二行 🧪\n$(not a command)';
+  let rel;
+  const result = await run('create-draft', (key, url, raw) => {
+    if (key === lookup) return ['lookup', 404, { message: 'draft not visible by tag' }];
+    if (key === graph) return ['graph', 200, inventory(raw, !!rel)];
+    if (key === hydrate && rel) return ['hydrate', 200, rel];
+    assert.equal(key, `POST ${base}`);
+    assert.equal(rel, undefined);
+    const body = JSON.parse(raw);
+    assert.equal(body.draft, true);
+    assert.equal(body.body, text);
+    rel = release(true, text);
+    return ['create', 201, rel];
+  }, { INPUT_DRAFT: 'true', INPUT_BODY: text });
+  assert.deepEqual(result.succeeded(rel, true), []);
+
+  const published = await run('publish-existing-draft', (key, url, raw) => {
+    if (key === lookup) return ['lookup', 404, { message: 'draft' }];
+    if (key === graph) return ['graph', 200, inventory(raw, true)];
+    if (key === hydrate) return ['hydrate', 200, rel];
+    assert.equal(key, patch);
+    assert.deepEqual(JSON.parse(raw), { draft: false });
+    rel = release(false, `${text}\nserver revision`);
+    return ['publish', 200, rel];
+  });
+  assert.deepEqual(published.trace, [...draftDiscovery, 'publish:200']);
+  assert.deepEqual(published.succeeded(rel), []);
+
+  for (const [name, inputs, expected] of [
+    ['generated', {INPUT_GENERATE_RELEASE_NOTES: 'true'}, text],
+    ['append', {INPUT_APPEND_BODY: 'true', INPUT_BODY: text}, `original\n${text}`],
+    ['limit', {INPUT_BODY: 'a'.repeat(125100)}, 'a'.repeat(124999)],
+    ['empty', {}, null],
+  ]) {
+    rel = release(false, name === 'empty' ? null : 'original');
+    const response = await run(`body-${name}`, (key, url, raw) => {
+      if (key === lookup) return ['lookup', 200, rel];
+      if (key === `POST ${base}/generate-notes`) {
+        assert.equal(JSON.parse(raw).tag_name, tag);
+        return ['notes', 200, { name: tag, body: text }];
+      }
+      assert.equal(key, patch);
+      assert.equal(JSON.parse(raw).body, expected);
+      rel = release(false, expected);
+      return ['patch', 200, rel];
+    }, inputs);
+    assert.deepEqual(response.trace, ['lookup:200', ...(name === 'generated' ? ['notes:200'] : []),
+      ...(name === 'empty' ? [] : ['patch:200'])]);
+    assert.deepEqual(response.succeeded(rel), []);
+  }
 }
 
 async function lookupFault(name, status, { transient = false, rate = false } = {}) {
@@ -355,6 +418,7 @@ try {
   await lookupFault('connection', reset, { transient: true });
   await missingRepository();
   await listRetry();
+  await outputContract();
   for (const mode of ['invalid-update', 'lost-update', 'lost-create']) await mutation(mode);
   for (const fault of ['delete', 'upload', 'disconnect']) await partial(fault);
 } finally {
