@@ -12,9 +12,10 @@ permissions:
 jobs:
   compare:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 30
     env:
       STABLE: 76df9a0d4636bcedaa4271df5a97749b18adabf5
+      REFERENCE: 29f7d8d3776b6e2cd9f5e2807e6e230f893b6f62
       ACTION_REF: ${{ inputs.action_ref }}
     steps:
       - name: Require trusted testbed and upstream history
@@ -23,10 +24,16 @@ jobs:
         run: |
           set -euo pipefail
           [[ $GITHUB_REPOSITORY == ruitest2/action-gh-release-test && $GITHUB_REF == refs/heads/main ]]
-          [[ $ACTION_REF =~ ^[0-9a-f]{40}$ ]]
-          gh api "repos/softprops/action-gh-release/compare/$ACTION_REF...master?per_page=1" --jq .status | grep -Ex 'ahead|identical'
+          repo=repos/softprops/action-gh-release
+          master=$(gh api "$repo/commits/master" --jq .sha)
+          [[ $master =~ ^[0-9a-f]{40}$ ]]
+          for sha in "$STABLE" "$REFERENCE" "$ACTION_REF"; do
+            [[ $sha =~ ^[0-9a-f]{40}$ ]]
+            gh api "$repo/compare/$sha...$master?per_page=1" --jq .status | grep -Ex 'ahead|identical'
+          done
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -41,17 +48,39 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: softprops/action-gh-release
+          ref: ${{ env.REFERENCE }}
+          path: reference
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: softprops/action-gh-release
           ref: ${{ env.ACTION_REF }}
           path: candidate
           persist-credentials: false
       - name: Compare on one runner with loopback uploads only
+        id: compare
+        run: |
+          node scripts/compare-resources.mjs "$PWD/stable" "$STABLE" "$PWD/reference" "$REFERENCE" \
+            "$PWD/candidate" "$ACTION_REF" --out "$RUNNER_TEMP/resource-results" > /dev/null
+      - name: Retain observations even when the gate fails
+        if: ${{ !cancelled() && steps.compare.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: resource-results-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/resource-results
+          if-no-files-found: error
+      - name: Report paired workload gates
+        if: ${{ !cancelled() && steps.compare.outcome != 'skipped' }}
         run: |
           set -euo pipefail
-          node scripts/resources.mjs "$PWD/stable" "$STABLE" --representative | tee stable.json
-          node scripts/resources.mjs "$PWD/candidate" "$ACTION_REF" --representative --expect-limit 8 | tee candidate.json
           {
-            echo '### Loopback workloads (not GitHub API throughput)'
-            echo '| Revision | Scenario | Wall ms | MiB/s | Peak RSS KiB | Files | Active | Accepted | Failure |'
-            echo '|---|---|---:|---:|---:|---:|---:|---:|---|'
-            jq -r '.[] | [.sha[0:9],.scenario,.wallMs,.MiBPerSec,.peakRssKiB,.peakOpenFiles,.peakActive,.accepted,(.failure // "none")] | "| " + join(" | ") + " |"' stable.json candidate.json
+            echo '### Loopback uploads: median wall ms including startup (5 rotating rounds)'
+            echo "| Scenario | Stable | Reference | Candidate | Paired ratio | Max | Candidate MiB/s | Calls | RSS KiB (max) | Handles | Gate |"
+            echo '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|'
+            jq -r '.workloads[] | [.scenario,.stable.wallMs.median,.reference.wallMs.median,.candidate.wallMs.median,
+              (.wallRatio.median // "-"),(.maxWallRatio // "-"),(.candidate.MiBPerSec.median // "-"),
+              .candidate.requests.median,.candidate.peakRssKiB.max,.candidate.peakOpenFiles,
+              (.incomparable // (if .failures == [] then "pass" else (.failures | join(", ")) end))]
+              | map(if type == "number" then (. * 1000 | round) / 1000 else . end)
+              | "| " + join(" | ") + " |"' "$RUNNER_TEMP/resource-results/summary.json"
           } >> "$GITHUB_STEP_SUMMARY"
