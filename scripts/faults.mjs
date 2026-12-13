@@ -106,7 +106,7 @@ async function run(scenario, route, inputs = {}) {
   if (violation) throw violation;
   assert.equal(signal, null, `${scenario}: bundle terminated`);
   return {
-    trace, times,
+    trace, times, code,
     failed(expected) {
       assert.equal(code, 1, `${scenario}: expected failure`);
       assert.equal(text, '', 'failed invocation emitted outputs');
@@ -163,7 +163,7 @@ async function outputContract() {
   for (const [name, inputs, expected] of [
     ['generated', {INPUT_GENERATE_RELEASE_NOTES: 'true'}, text],
     ['append', {INPUT_APPEND_BODY: 'true', INPUT_BODY: text}, `original\n${text}`],
-    ['limit', {INPUT_BODY: 'a'.repeat(125100)}, 'a'.repeat(124999)],
+    ['limit', {INPUT_BODY: 'a'.repeat(125100)}, null],
     ['empty', {}, null],
   ]) {
     rel = release(false, name === 'empty' ? null : 'original');
@@ -174,8 +174,16 @@ async function outputContract() {
         return ['notes', 200, { name: tag, body: text }];
       }
       assert.equal(key, patch);
-      assert.equal(JSON.parse(raw).body, expected);
-      rel = release(false, expected);
+      const body = JSON.parse(raw).body;
+      if (name === 'limit') {
+        // Compare the output with the actual accepted payload on either side of the cutoff fix.
+        assert.match(body, /^a{124999,125000}$/);
+        if (sha === '76df9a0d4636bcedaa4271df5a97749b18adabf5') assert.equal(body.length, 124999);
+        console.log(JSON.stringify({submitted_code_points: body.length}));
+      } else {
+        assert.equal(body, expected);
+      }
+      rel = release(false, body);
       return ['patch', 200, rel];
     }, inputs);
     assert.deepEqual(response.trace, ['lookup:200', ...(name === 'generated' ? ['notes:200'] : []),
@@ -298,6 +306,40 @@ async function listRetry() {
   assert.deepEqual(result.succeeded(rel), [asset]);
 }
 
+// Diagnostic only. Same-name metadata cannot establish which bytes survived a failed POST.
+async function ambiguousUpload() {
+  const rel = release(false);
+  const name = 'replace.bin';
+  const other = Buffer.from([0, 1, 2]);
+  const asset = {id: 98, name, size: other.length, browser_download_url: `${origin}/download/${name}`};
+  const result = await run('ambiguous-upload', (key, url, raw) => {
+    if (key === lookup) return ['lookup', 200, rel];
+    if (key === `POST ${base}/${id}/assets`) {
+      assert.deepEqual(raw, payloads[name]);
+      assert.equal(rel.assets.length, 0, 'unexpected replay');
+      rel.assets.push(asset);
+      return ['upload', 404, {message: 'fixture-ambiguous', documentation_url:
+        'https://docs.github.com/rest/releases/assets#update-a-release-asset'}];
+    }
+    assert.equal(key, `GET ${base}/${id}/assets`);
+    return ['list', 200, rel.assets];
+  }, {INPUT_FILES: name});
+  if (result.code === 1) {
+    result.failed(/fixture-ambiguous/);
+    assert.deepEqual(rel.assets, [asset]);
+    return;
+  }
+  assert.deepEqual(result.succeeded(rel), [asset]);
+  respond = key => {
+    assert.equal(key, `GET /download/${name}`);
+    return [200, other];
+  };
+  const response = await fetch(asset.browser_download_url);
+  assert.equal(response.status, 200);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), payloads[name],
+    'reported upload success, but same-name asset bytes differ');
+}
+
 async function partial(fault) {
   const rel = release(true);
   const keep = Buffer.from([128, 0, 42]);
@@ -409,6 +451,7 @@ try {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   origin = `http://127.0.0.1:${server.address().port}`;
+  if (process.env.OBSERVE_AMBIGUOUS_UPLOAD === '1') await ambiguousUpload();
   await lookupFault('authentication', 401);
   await lookupFault('permission', 403);
   await lookupFault('quota', 403, { rate: true, transient: true });
