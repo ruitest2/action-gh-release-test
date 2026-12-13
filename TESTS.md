@@ -4,12 +4,14 @@ Use the trusted testbed `main` workflow only. A testbed maintainer dispatches af
 
 ```bash
 gh workflow run candidate.yml -R ruitest2/action-gh-release-test --ref main \
-  -f pr="$PR" -f action_ref="$HEAD_SHA" -f base="$MASTER_SHA"
+  -f pr="$PR" -f action_ref="$HEAD_SHA" -f base="$MASTER_SHA" -f reviewed_bundle="$REVIEWED_SHA256"
 ```
 
-Admission checks the open non-draft upstream PR, repository IDs, exact head, current master ancestry and the latest independent maintainer approval for that head. Only softprops and chenrui333 are trusted as authors/reviewers; changes to the numeric allowlist require testbed review. A fork SHA reachable through the upstream API is not sufficient. No self-approvals. Reviewers must inspect **all** commits, including pushed changes from third parties.
+The dispatch is the maintainer's explicit review record, **not** a GitHub approval. From a trusted, clean checkout inspect the source and action metadata, run `npm ci && npm run build`, confirm `git diff --exit-code HEAD -- dist/index.js` and copy the first field of `shasum -a 256 dist/index.js` into `REVIEWED_SHA256`. Check upstream CI and review threads before dispatch. A separate reviewer is not required. Do not accept a digest supplied by a contributor.
 
-Only after admission does the existing asset contract receive a run-scoped testbed `contents: write` token; lookup uses read access. No inherited secrets. Inspect both contracts, fixture cleanup and the final admission check. Discard results if either SHA changes, approval is withdrawn or verification fails. Dispatch anew, never rerun individual jobs. Do not dispatch individual write workflows with an unmerged SHA as a workaround. This does not authorize a release: after merge, use the unchanged master-only driver below.
+Admission verifies the dispatcher and upstream PR author against the numeric allowlist (softprops and chenrui333), the repo IDs, a single commit authored and committed by the PR author directly on current master, and the reviewed digest against the immutable upstream bundle. Git author fields alone are not proof of identity. Forks, drafts, stale or dismissed reviews and outstanding change requests are rejected. Existing branch protection and approval rules still apply.
+
+Only after admission does the asset contract receive a run-scoped testbed `contents: write` token; lookup and loopback use read access. No inherited secrets. Inspect the contracts, fixture cleanup and final admission check. Discard results if either SHA changes, review is withdrawn or verification fails. Dispatch anew, never rerun individual jobs. Do not dispatch individual write workflows with an unmerged SHA as a workaround. This does not authorize a release: after merge, use the unchanged master-only driver below.
 
 # Local transport, recovery and resource checks
 

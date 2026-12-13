@@ -10,25 +10,35 @@ function fixture() {
   const reviews = [{id: 5, user: {id: 2242}, state: 'APPROVED', commit_id: head}];
   const status = {status: 'ahead'};
   const context = {eventName: 'workflow_dispatch', ref: 'refs/heads/main',
-    payload: {repository: {id: 999839448}, inputs: {pr: '15', action_ref: head, base}}};
+    payload: {sender: {id: 1580956}, repository: {id: 999839448}, inputs: {pr: '15', action_ref: head, base,
+      reviewed_bundle: require('node:crypto').createHash('sha256').update('fixture').digest('hex')}}};
+  const commit = {parents: [{sha: base}], author: {id: 1580956}, committer: {id: 1580956}};
   const github = {paginate: async () => reviews, rest: {
     pulls: {get: async () => ({data: pull})}, repos: {
+      getCommit: async () => ({data: commit}),
+      getContent: async () => ({data: {encoding: 'base64', content: Buffer.from('fixture').toString('base64')}}),
       compareCommitsWithBasehead: async () => ({data: status}),
       getBranch: async () => ({data: {commit: {sha: base}}}),
     },
   }};
-  return {pull, reviews, status, context, github, attempt: '1'};
+  return {pull, reviews, status, context, github, commit, attempt: '1'};
 }
 
-test('only an approved, current, upstream head is eligible', async () => {
-  const {github, context} = fixture();
+test('maintainer dispatch attests to the exact bundle with or without a separate approval', async () => {
+  const {github, context, reviews} = fixture();
+  await admit(github, context, '1');
+  reviews.pop();
   await admit(github, context, '1');
 });
 for (const [name, change] of Object.entries({
   fork: f => f.pull.head.repo.id++,
   outsider: f => f.pull.user.id++,
-  self: f => f.reviews[0].user = f.pull.user,
-  unapproved: f => f.reviews.pop(),
+  dispatcher: f => f.context.payload.sender.id++,
+  unreviewed: f => f.context.payload.inputs.reviewed_bundle = '',
+  changed: f => f.context.payload.inputs.reviewed_bundle = '0'.repeat(64),
+  author: f => f.commit.author.id++,
+  committer: f => f.commit.committer.id++,
+  merge: f => f.commit.parents.push({sha: 'c'.repeat(40)}),
   dismissed: f => f.reviews.push({...f.reviews[0], state: 'DISMISSED'}),
   changes: f => f.reviews.push({...f.reviews[0], state: 'CHANGES_REQUESTED'}),
   stale: f => f.reviews[0].commit_id = 'd'.repeat(40),
