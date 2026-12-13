@@ -55,7 +55,7 @@ python3 -B scripts/compare-live.py "$SHA"
 python3 -B scripts/compare-live.py "$SHA" --execute --evidence "$NEW_LEDGER"
 ```
 
-Run all three rotations. Inspect step durations for GitHub (24 files and strict order) and the two complete Gitea lifecycles separately. The gate uses paired median differences, allowing twice baseline MAD capped at 10%, with a one-second timestamp resolution floor. The smaller batch and minimum three-minute spacing reduce write pressure; keep the 105-file core gate. Inspect IDs, downloads, observed order and verified absence, not only run conclusions. Use `--resume` only after a recorded pre-write pause with the same plan, after investigating the cause. Never redispatch an ambiguous write or discard a failed run.
+Run all three rotations. Inspect step durations for GitHub (24 files and strict order) and the two complete Gitea lifecycles separately. The gate uses paired median differences, allowing twice baseline MAD capped at 10%, with a one-second timestamp resolution floor. The smaller batch and minimum three-minute spacing reduce write pressure; keep the 105-file core gate. Inspect IDs, downloads, observed order and verified absence, not only run conclusions. Use `--resume` with the same plan only after investigating a pre-write pause or a collection error on a successful run with a recorded receipt. The collector re-reads the original job logs privately (`gh api --allow-escape-sequences`) and rechecks identity, timing and cleanup before advancing. Never redispatch an ambiguous write or discard a failed run.
 
 # Qualifying a release
 

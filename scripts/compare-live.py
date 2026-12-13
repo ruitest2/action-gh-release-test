@@ -149,7 +149,7 @@ def collect(row, harness):
     for label in ['Verify upstream checkout', timed, *checks]:
         require(step(label)['conclusion'] == 'success', f'unsuccessful step: {label}')
     # Do not persist or echo job logs. Only take the verified checkout receipt and container cleanup marker.
-    log = q.gh('api', f"{ROOT}/actions/jobs/{jobs[job_name]['id']}/logs")
+    log = q.gh('api', '--allow-escape-sequences', f"{ROOT}/actions/jobs/{jobs[job_name]['id']}/logs")
     hashes = re.findall(rf'Live revision {ref} bundle ([a-f0-9]{{64}})\s*$', log, re.M)
     require(len(hashes) == 1, 'missing or ambiguous bundle receipt')
     if name == GITEA:
@@ -172,14 +172,19 @@ def execute(file, header, plan, resume):
     samples, bulk_ids = [], set()
     if resume:
         history = [json.loads(line) for line in file]
-        require(history and history[0] == dict(event='plan', **header) and history[-1]['event'] == 'paused',
-                'resume only the same plan after a recorded pre-write pause')
+        require(history and history[0] == dict(event='plan', **header), 'resume only the same plan')
+        last = history[-1]
+        recover = last['event'] == 'failed' and last.get('conclusion') == 'success' and 'run_id' in last
+        require(last['event'] == 'paused' or recover,
+                'resume only a pre-write pause or a successful run with a recorded receipt')
         samples = [r for r in history if r['event'] == 'sample']
         bulk_ids = {r['run_id'] for r in history if r['event'] == 'receipt' and r['workflow'] == BULK}
         require(len(samples) == history[-1]['index'] < len(plan), 'incomplete pause checkpoint')
         receipts = {r['run_id']: r for r in history if r['event'] == 'receipt'}
         seen = set()
-        for i, sample in enumerate(samples):
+        # A failed log read must not replay a successful mutation. Revalidate the
+        # original run, its jobs and fixture cleanup before advancing the plan.
+        for i, sample in enumerate([*samples, last] if recover else samples):
             run_id = sample['run_id']
             require(isinstance(run_id, str) and re.fullmatch(r'[1-9]\d*', run_id) and run_id not in seen,
                     'invalid or repeated checkpoint run')
@@ -187,8 +192,14 @@ def execute(file, header, plan, resume):
             receipt = dict(index=i, **plan[i], run_id=run_id, url=f'https://github.com/{q.REPO}/actions/runs/{run_id}')
             require(receipts.get(run_id) == dict(event='receipt', **receipt), 'checkpoint receipt mismatch')
             # Only re-read the original run. Never redispatch a measured write.
-            require(collect(receipt, header['harness_sha']) is None and sample['conclusion'] == 'success'
-                    and all(sample[k] == v for k, v in receipt.items()), 'checkpoint evidence changed')
+            require(collect(receipt, header['harness_sha']) is None and sample['conclusion'] == 'success',
+                    'checkpoint not successful')
+            if sample is last:
+                receipt['finished'] = time.time()
+                record('sample', **receipt)
+                samples.append(receipt)
+            else:
+                require(all(sample[k] == v for k, v in receipt.items()), 'checkpoint evidence changed')
     else:
         record('plan', **header)
     row = {}
@@ -242,7 +253,7 @@ def main():
     parser.add_argument('--rotations', type=int, choices=(1, 2, 3), default=3, help='default 3 (36 runs); fewer for exploration')
     parser.add_argument('--execute', action='store_true', help='dispatch serially with a three-minute minimum bulk cooldown')
     parser.add_argument('--evidence', type=Path, help='new private JSONL ledger (required with --execute)')
-    parser.add_argument('--resume', action='store_true', help='continue the same ledger only after a recorded quota or idle pause')
+    parser.add_argument('--resume', action='store_true', help='resume a pause or re-collect a recorded successful run without dispatching it again')
     args = parser.parse_args()
     refs = dict(stable=STABLE, reference=REFERENCE, candidate=args.action_ref)
     if not re.fullmatch('[a-f0-9]{40}', args.action_ref) or len(set(refs.values())) != 3:
