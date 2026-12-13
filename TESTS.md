@@ -71,6 +71,8 @@ All names below denote files in [`.github/workflows/`](.github/workflows/). The 
 | Policy | Distinguish a blocked tag from unrelated authentication failure. Each mode verifies the precise rejection and absence of leftover state. | `repro-blocked-tag` |
 | Observations (opt-in, not a release gate) | Independent writers of ordinary and renamed assets | `repro-duplicate-asset` |
 
+`qualify-assets` seeds a prerelease with multiline Unicode notes and then updates its assets without resupplying the body. When the action declares lifecycle or body outputs, compare creation vs reuse, the tag and both returned bodies with the GitHub API on all three operating systems. Use the loopback suite for generated, appended, empty and oversized notes.
+
 ### Same-name assets: acceptance vs observation
 
 `qualify-assets` is the [#875](https://github.com/softprops/action-gh-release/issues/875) acceptance test: one publisher owns the tag. Its Linux job covers absent names with overwrite enabled and disabled, plus existing names with both identical and different bytes in both modes. Each checkpoint compares the canonical release ID, the complete asset inventory, action output IDs and downloaded bytes. Skips retain the original ID; changed-content replacements return the new ID. Identical-byte writes need not churn IDs. Unrelated assets must not change.
