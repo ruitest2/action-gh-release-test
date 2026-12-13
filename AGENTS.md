@@ -1,6 +1,7 @@
 # Working in the release testbed
 
 - Use [TESTS.md](TESTS.md) for the release gate. Use `scripts/qualify.py --list` with a full upstream SHA to inspect its individual cases.
+- Require [paired performance evidence](TESTS.md#performance-gate) per workload. Keep all samples and cleanup receipts. Never offset regressions with wins elsewhere or compare partial transfers as speedups.
 - Test the checked-in `action.yml` and `dist/index.js` from that exact commit. Do not rebuild, substitute a local checkout, or use a floating tag for pre-release qualification.
 - For new workflows, assert action checkout HEAD and bundle identity. Give each run and attempt its own fixtures; verify names, IDs, payloads, and final absence. Leave historical fixtures and unrelated runs alone.
 - Keep write-capable runs on trusted inputs. Never run contributor code with elevated permissions, bypass approval, or change repository-wide settings to make a test pass.

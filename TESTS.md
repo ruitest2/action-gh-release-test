@@ -28,20 +28,34 @@ node scripts/resources.mjs "$ABSOLUTE_ACTION_CHECKOUT" "$SHA"
 
 `faults` records requests and final diagnostics for authentication, throttling, server errors and connection loss. It compares committed mutation state, draft preservation, replacement failures, rerun IDs, URLs and downloaded bytes. A failed upload after deletion can leave the asset absent; replacement is not atomic.
 
-`resources` emits JSON (`--csv` optional) for small files, streamed files, ordered uploads and injected 429/422 failures. The file counter measures concurrent asset handles, not sockets; RSS is the child high-water mark. Compare repeats on the same idle host. For bounded builds add `--expect-limit 4`, `8` or `16` to assert the compiled limit, stop scheduling on failure and drain in-flight uploads. This flag does not change the action. These measurements are not hosted throughput predictions.
+`resources` emits JSON (`--csv` optional). `--expect-limit` asserts a compiled request ceiling; it never changes scheduling. Use no limit for v3.0.6, `8` for the original v3.1.0 preparation and `96` for the resource-aware scheduler. `--representative` requires POSIX signals and `ulimit`.
 
-For a single hosted comparison against v3.0.6, run `gh workflow run compare-resources.yml -R ruitest2/action-gh-release-test --ref main -f action_ref="$SHA"` with a full upstream master-history commit. Both bundles run on the same Linux runner against loopback, not the live asset service. Keep the per-workload results and the run URL.
+## Performance gate
 
-For a local POSIX comparison, alternate the two trusted builds, saving each run separately:
+Run before promotion, on a trusted idle host. Use separate clean checkouts, **absolute** paths, Node 24, and the full final upstream master SHA. Keep the original regressions reproducible: the v3.1.0 comparison pins both v3.0.6 and the initial preparation. When rolling forward the baselines, review both pins, capability assertions and fixture sizes together. Never relax thresholds after observing a candidate.
 
 ```bash
-node scripts/resources.mjs "$STABLE_CHECKOUT" "$STABLE_SHA" --representative > stable.json
-node scripts/resources.mjs "$CANDIDATE_CHECKOUT" "$CANDIDATE_SHA" --representative --expect-limit 8 > candidate.json
+stable=76df9a0d4636bcedaa4271df5a97749b18adabf5
+reference=29f7d8d3776b6e2cd9f5e2807e6e230f893b6f62
+node scripts/compare-resources.mjs "$STABLE_CHECKOUT" "$stable" "$REFERENCE_CHECKOUT" "$reference" \
+  "$CANDIDATE_CHECKOUT" "$SHA" --out "$NEW_RESULTS_DIR"
+node scripts/compare-resources.mjs --summarize "$NEW_RESULTS_DIR"
+gh workflow run compare-resources.yml -R ruitest2/action-gh-release-test --ref main -f action_ref="$SHA"
 ```
 
-`--representative` keeps the five checks above and adds 96 checksum/JSON sidecars, twelve 16 MiB streams, mixed sizes (128 B–8 MiB) in parallel and strict order, and paired stress cases. Compare sidecars with 20 vs 120 ms upload response delay and with a 64-descriptor child limit. Without `--expect-limit`, a verified `EMFILE` on that case is recorded as a failure outcome, never a successful upload; bounded builds must complete. Compare large streams with and without a nominal 50% CPU duty cycle (10 ms run/stop intervals, not a core quota). Only the child pauses; `pausedMs` records the observed pause intervals.
+- Five rotating rounds per host, 17 workloads per build. Preserve every observation and the hosted `resource-results` artifact, even on failure. The replay command recomputes the gate from raw rounds, not the previous verdict. Record the full harness and action SHAs, distribution hashes, failures, controls and cleanup in the journal.
+- Compare each workload's median paired wall-time ratio to 1 plus twice stable median absolute deviation divided by its median (maximum 10% allowance). Report median, MAD, range and, for 20+ rounds, p95. Compare request counts and paired peak RSS (no more than the larger of 16 MiB or 10% extra). A repeatable throughput regression still warrants investigation even if startup offsets it. No averaging across workloads or choosing only passing runs.
+- `wallMs` includes child startup through exit, not fixture creation. Rates cover the window from first upload to last response, not the whole action. Verify submitted digests, inventory pages, IDs, output order, peak active requests, sockets, open asset handles and zero leaked handles. Never treat partial work as a speedup. The bounded build must complete the 64-descriptor case even if stable exhausts descriptors.
+- Exercise small files, sidecars at 20/120 ms, 100/500/1,000 assets, large binaries, mixed sizes, both ordered profiles, CPU duty cycling, V8 old-space pressure (not an RSS cap), descriptor pressure, 429, partial failure and a stalled response. A failed set must drain without publication or success outputs. A controlled stall is not proof of a transport deadline.
 
-`wallMs` includes child startup through exit, not fixture creation. Rates count accepted files and bytes from first upload request to last response, not the whole action. `peakActive` counts simultaneous upload requests. Compare `failure`, rejected requests, unsent files, open failures (`emfile`), active uploads at the error diagnostic, and publications alongside rates. Every received upload is checked for exact length and digest; successful outputs must match the server's IDs and inventory.
+Run the live comparison separately from other testbed writers. Schedule outside the rolling hour of the standalone 105-file pagination check. Plan first; `--execute` uses testbed credentials and creates disposable fixtures. It is not a release command.
+
+```bash
+python3 -B scripts/compare-live.py "$SHA"
+python3 -B scripts/compare-live.py "$SHA" --execute --evidence "$NEW_LEDGER"
+```
+
+Run all three rotations. Inspect step durations for GitHub (24 files and strict order) and the two complete Gitea lifecycles separately. The gate uses paired median differences, allowing twice baseline MAD capped at 10%, with a one-second timestamp resolution floor. The smaller batch and minimum three-minute spacing reduce write pressure; keep the 105-file core gate. Inspect IDs, downloads, observed order and verified absence, not only run conclusions. Use `--resume` only after a recorded pre-write pause with the same plan, after investigating the cause. Never redispatch an ambiguous write or discard a failed run.
 
 # Qualifying a release
 
