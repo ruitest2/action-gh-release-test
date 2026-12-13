@@ -123,7 +123,16 @@ def names(r):
 
 def bytes_of(r):
     require(names(r) == ['asset.txt'], f"unexpected asset names: {names(r)}")
-    return gh("api", f"{API}/releases/assets/{r['assets'][0]['id']}", "-H", "Accept: application/octet-stream")
+    args = ("api", f"{API}/releases/assets/{validated_id(r['assets'][0]['id'])}", "-H", "Accept: application/octet-stream")
+    try:
+        return gh(*args)
+    except RuntimeError as error:
+        # gh occasionally fails decoding the download response before returning bytes.
+        # Repeat only this immutable-ID GET, never a write or a content assertion.
+        if str(error) != "unexpected end of JSON input":
+            raise
+        print("Interrupted asset download; retrying the same ID once", file=sys.stderr)
+        return gh(*args)
 
 
 def expect_step(expected):
