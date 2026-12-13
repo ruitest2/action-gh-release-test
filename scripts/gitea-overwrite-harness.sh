@@ -16,14 +16,31 @@ cleanup() {
   local exit_code=$?
   trap - EXIT
 
-  if [[ "$exit_code" -ne 0 || "${KEEP_CONTAINER_LOGS}" == "true" ]]; then
-    echo "Gitea container logs:"
-    docker logs "$container" 2>&1 || true
+  local cid volumes remaining volume
+  if [[ -s "$temp_directory/cid" ]]; then
+    cid="$(<"$temp_directory/cid")"
+    if [[ ! "$cid" =~ ^[0-9a-f]{64}$ ]]; then
+      echo "Invalid container receipt; refusing cleanup by name" >&2
+      exit_code=1
+    else
+      if [[ "$exit_code" -ne 0 || "${KEEP_CONTAINER_LOGS}" == "true" ]]; then
+        docker logs "$cid" 2>&1 || true
+      fi
+      volumes=$(docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{println .Name}}{{end}}{{end}}' "$cid") || exit_code=1
+      docker rm --force --volumes "$cid" >/dev/null || exit_code=1
+      remaining=$(docker container ls -aq --filter "id=$cid") || exit_code=1
+      [[ -z "$remaining" ]] || exit_code=1
+      while IFS= read -r volume; do
+        [[ -n "$volume" ]] || continue
+        remaining=$(docker volume ls -q --filter "name=^${volume}$") || exit_code=1
+        [[ -z "$remaining" ]] || exit_code=1
+      done <<<"$volumes"
+    fi
   fi
-
-  docker rm --force --volumes "$container" >/dev/null 2>&1 || true
-  rm -rf "$temp_directory"
-  echo "Removed ephemeral Gitea container, anonymous volumes, and temporary credentials."
+  rm -rf "$temp_directory" || exit_code=1
+  if [[ "$exit_code" == 0 ]]; then
+    echo "Verified removal of the run-owned Gitea container, volumes and credential directory."
+  fi
   exit "$exit_code"
 }
 trap cleanup EXIT
@@ -131,6 +148,7 @@ download_asset() {
 }
 
 docker run --detach \
+  --cidfile "$temp_directory/cid" \
   --name "$container" \
   --publish 127.0.0.1:3000:3000 \
   --env GITEA__actions__ENABLED=false \
@@ -141,6 +159,8 @@ docker run --detach \
   --env GITEA__service__DISABLE_REGISTRATION=true \
   "docker.gitea.com/gitea:${GITEA_VERSION}" >/dev/null
 
+container="$(<"$temp_directory/cid")"
+[[ "$container" =~ ^[0-9a-f]{64}$ ]]
 wait_for_gitea
 
 docker exec --user git "$container" gitea admin user create \
