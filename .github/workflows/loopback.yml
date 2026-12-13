@@ -1,0 +1,42 @@
+name: Committed bundle contracts
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+    inputs:
+      action_ref:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  loopback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ACTION_REF: ${{ inputs.action_ref || '76df9a0d4636bcedaa4271df5a97749b18adabf5' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Test dispatch and admission invariants
+        run: |
+          python3 -B -m unittest discover -s scripts -p qualify_test.py
+          node --test scripts/admit-candidate.test.cjs
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: softprops/action-gh-release
+          ref: ${{ env.ACTION_REF }}
+          path: action-under-test
+          persist-credentials: false
+      - name: Verify transport, recovery, outputs and resource use
+        run: |
+          node scripts/faults.mjs "$PWD/action-under-test" "$ACTION_REF"
+          node scripts/resources.mjs "$PWD/action-under-test" "$ACTION_REF" --csv

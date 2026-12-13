@@ -13,6 +13,8 @@ Only after admission does the existing asset contract receive a run-scoped testb
 
 # Local transport, recovery and resource checks
 
+`loopback.yml` runs both drivers against pinned v3.0.6 on testbed PRs and main, or the admitted SHA in `candidate.yml`. Check the final output file against the server state, including draft creation, publication, generated notes, append, multiline, empty and truncated bodies. Older bundles retain the original output contract; `created`, `tag_name` and `body` are asserted when declared by the checked-in manifest.
+
 Run with Node 24 from the testbed on an isolated host with **trusted** source. No GitHub credential is needed. Both drivers verify the supplied full SHA and committed bundle; neither rebuilds it. They run the action against disposable loopback fixtures with synthetic tokens. A clean child environment is not a sandbox.
 
 ```bash

@@ -43,8 +43,15 @@ jobs:
     uses: ./.github/workflows/qualify-lookup.yml
     with:
       action_ref: ${{ inputs.action_ref }}
+  loopback:
+    needs: admit
+    permissions:
+      contents: read
+    uses: ./.github/workflows/loopback.yml
+    with:
+      action_ref: ${{ inputs.action_ref }}
   verify:
-    needs: [assets, lookup]
+    needs: [assets, lookup, loopback]
     runs-on: ubuntu-latest
     permissions:
       contents: read
