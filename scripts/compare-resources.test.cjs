@@ -20,6 +20,7 @@ function fixture(repeats = 5) {
       return { ...builds[role], scenario, count, limit, node: 'v24.0.0', platform: 'linux', arch: 'x64',
         totalBytes: count * 16384, bytesPerFile: 16384, latencyMs: 20, fdLimit: scenario === 'limited_fds' ? 64 : null,
         heapLimitMiB: scenario === 'memory_limited' ? 64 : null, stallMs: scenario === 'stall' ? 250 : 0,
+        pausedMs: scenario === 'limited_cpu' ? 50 : 0,
         uploads, accepted, acceptedBytes: accepted * 16384, requests: uploads + 5, notSent: count - uploads,
         fault, failure: fault || null, publications: fault ? 0 : 1, rejected: uploads - accepted, activeAtError: fault ? 0 : null,
         wallMs: 100, uploadMs: 60, peakRssKiB: 100000, peakOpenFiles: 1, opened: uploads, openAtExit: 0,
@@ -134,6 +135,8 @@ for (const [name, corrupt] of Object.entries({
   'missing RSS': f => delete f.row(4).peakRssKiB,
   'excess handles': f => f.row(2).peakOpenFiles = 9,
   'undrained fault': f => f.row(0, 'candidate', 'stall').activeAtError = 1,
+  'opened queued files after a stall': f => f.row(0, 'candidate', 'stall').opened = 192,
+  'unconstrained CPU': f => f.row(0, 'stable', 'limited_cpu').pausedMs = 0,
   'premature publication': f => f.row(4, 'candidate', 'rate_limit').publications = 1,
   'candidate exhaustion': f => Object.assign(f.row(2, 'candidate', 'limited_fds'), {
     failure: 'EMFILE', socketEmfile: 1, publications: 0, uploads: 1, accepted: 1, acceptedBytes: 16384, notSent: 95 }),

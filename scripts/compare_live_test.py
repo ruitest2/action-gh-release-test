@@ -34,6 +34,17 @@ class Comparison(unittest.TestCase):
                 patch.object(live.q, 'dispatch', side_effect=['123', RuntimeError('ambiguous')]) as send:
             self.assertEqual(live.execute(file, header, plan, False), 2)
             file.seek(0)
+            with tempfile.TemporaryFile(mode='w+') as modified:
+                for line in file:
+                    row = json.loads(line)
+                    if row['event'] == 'sample':
+                        row['wall_s'] = 0
+                    modified.write(json.dumps(row) + '\n')
+                modified.seek(0)
+                with self.assertRaisesRegex(RuntimeError, 'evidence changed'):
+                    live.execute(modified, header, plan, True)
+                self.assertEqual(send.call_count, 1)
+            file.seek(0)
             self.assertEqual(live.execute(file, header, plan, True), 1)
             self.assertEqual([c.args[1] for c in send.call_args_list], [live.BULK, live.ORDER])
             file.seek(0)

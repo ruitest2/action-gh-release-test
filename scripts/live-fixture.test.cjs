@@ -26,6 +26,11 @@ test('an omitted provider digest still requires the right bytes and output ID', 
   };
   const check = () => inspect(github, {workflow: 'repro-many-files', repo: {}}, {});
   await assert.rejects(check(), /download mismatch: file-7.txt/);
+  for (const [field, wrong] of [['size', 0], ['state', 'starter']]) {
+    process.env.ASSETS_OUTPUT = JSON.stringify([{...assets[0], [field]: wrong}, ...assets.slice(1)]);
+    await assert.rejects(check(), new RegExp(`output ${field}: file-1.txt`));
+  }
+  process.env.ASSETS_OUTPUT = JSON.stringify(assets);
   assets[0].id = 999;
   await assert.rejects(check(), {code: 'ERR_ASSERTION', actual: 999, expected: 1});
 });
