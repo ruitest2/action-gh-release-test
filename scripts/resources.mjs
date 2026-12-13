@@ -146,6 +146,9 @@ async function measure(dir, bundle, limit, workload, stable) {
           res.once('finish', () => largeActive--);
         }
         assert.equal(req.headers['content-length'], String(file.size));
+        // Cover the registered JSON type and both known and fallback binary types.
+        assert.equal(req.headers['content-type'],
+          name.endsWith('.json') ? 'application/json' : 'application/octet-stream', name);
         const hash = createHash('sha256');
         let bytes = 0;
         for await (const chunk of req) {
