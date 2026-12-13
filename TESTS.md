@@ -1,3 +1,16 @@
+# Reviewed candidates (not a release gate)
+
+Use the trusted testbed `main` workflow only. A testbed maintainer dispatches after reviewing the diff, including the generated distribution, CI and any unresolved threads. Use the PR number and the **two full SHAs you reviewed**, not branch names:
+
+```bash
+gh workflow run candidate.yml -R ruitest2/action-gh-release-test --ref main \
+  -f pr="$PR" -f action_ref="$HEAD_SHA" -f base="$MASTER_SHA"
+```
+
+Admission checks the open non-draft upstream PR, repository IDs, exact head, current master ancestry and the latest independent maintainer approval for that head. Only softprops and chenrui333 are trusted as authors/reviewers; changes to the numeric allowlist require testbed review. A fork SHA reachable through the upstream API is not sufficient. No self-approvals. Reviewers must inspect **all** commits, including pushed changes from third parties.
+
+Only after admission does the existing asset contract receive a run-scoped testbed `contents: write` token; lookup uses read access. No inherited secrets. Inspect both contracts, fixture cleanup and the final admission check. Discard results if either SHA changes, approval is withdrawn or verification fails. Dispatch anew, never rerun individual jobs. Do not dispatch individual write workflows with an unmerged SHA as a workaround. This does not authorize a release: after merge, use the unchanged master-only driver below.
+
 # Qualifying a release
 
 Use a trusted checkout of testbed `main`, Python 3.9+, and an authenticated `gh` that returns a run URL from `gh workflow run`. Run the previous stable first. For an annotated tag, use the **peeled commit**, not the tag object's SHA. The candidate must be the final commit in upstream `master`; replace the candidate **and rerun** if it changes.
