@@ -24,6 +24,32 @@ class Comparison(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 live.wall(dict(started_at=now, completed_at=end))
 
+    def test_failed_log_read_recovers_original_receipt_without_repeating_the_write(self):
+        refs = dict(stable=live.STABLE, reference=live.REFERENCE, candidate='a' * 40)
+        plan = list(live.schedule(refs, 3))
+        header = dict(refs=refs, harness_sha='b' * 40)
+
+        def collect(row, _):
+            row.update(conclusion='success')
+            if not recovering:
+                raise RuntimeError('log unavailable')
+            row.update(wall_s=7, cleanup='absent')
+
+        with tempfile.TemporaryFile(mode='w+') as file, patch('builtins.print'), patch.object(live, 'preflight'), \
+                patch.object(live, 'ready', side_effect=[None, 'quota']), patch.object(live, 'collect', collect), \
+                patch.object(live.q, 'dispatch', return_value='123') as send:
+            recovering = False
+            self.assertEqual(live.execute(file, header, plan, False), 1)
+            recovering = True
+            file.seek(0)
+            self.assertEqual(live.execute(file, header, plan, True), 2)
+            send.assert_called_once()
+            file.seek(0)
+            recorded = [json.loads(line) for line in file]
+            self.assertEqual(recorded[-1]['index'], 1)
+            self.assertEqual(recorded[-2]['run_id'], '123')
+            self.assertEqual(recorded[-2]['wall_s'], 7)
+
     def test_pause_preserves_pairing_and_ambiguous_acknowledgement_blocks_resume(self):
         refs = dict(stable=live.STABLE, reference=live.REFERENCE, candidate='a' * 40)
         plan = list(live.schedule(refs, 3))
