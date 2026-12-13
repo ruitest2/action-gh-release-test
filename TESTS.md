@@ -11,6 +11,19 @@ Admission checks the open non-draft upstream PR, repository IDs, exact head, cur
 
 Only after admission does the existing asset contract receive a run-scoped testbed `contents: write` token; lookup uses read access. No inherited secrets. Inspect both contracts, fixture cleanup and the final admission check. Discard results if either SHA changes, approval is withdrawn or verification fails. Dispatch anew, never rerun individual jobs. Do not dispatch individual write workflows with an unmerged SHA as a workaround. This does not authorize a release: after merge, use the unchanged master-only driver below.
 
+# Local transport, recovery and resource checks
+
+Run with Node 24 from the testbed on an isolated host with **trusted** source. No GitHub credential is needed. Both drivers verify the supplied full SHA and committed bundle; neither rebuilds it. They run the action against disposable loopback fixtures with synthetic tokens. A clean child environment is not a sandbox.
+
+```bash
+node scripts/faults.mjs "$ABSOLUTE_ACTION_CHECKOUT" "$SHA"
+node scripts/resources.mjs "$ABSOLUTE_ACTION_CHECKOUT" "$SHA"
+```
+
+`faults` records requests and final diagnostics for authentication, throttling, server errors and connection loss. It compares committed mutation state, draft preservation, replacement failures, rerun IDs, URLs and downloaded bytes. A failed upload after deletion can leave the asset absent; replacement is not atomic.
+
+`resources` emits JSON (`--csv` optional) for small files, streamed files, ordered uploads and injected 429/422 failures. The file counter measures concurrent asset handles, not sockets; RSS is the child high-water mark. Compare repeats on the same idle host. For bounded builds add `--expect-limit 4`, `8` or `16` to assert the compiled limit, stop scheduling on failure and drain in-flight uploads. This flag does not change the action. These measurements are not hosted throughput predictions.
+
 # Qualifying a release
 
 Use a trusted checkout of testbed `main`, Python 3.9+, and an authenticated `gh` that returns a run URL from `gh workflow run`. Run the previous stable first. For an annotated tag, use the **peeled commit**, not the tag object's SHA. The candidate must be the final commit in upstream `master`; replace the candidate **and rerun** if it changes.
