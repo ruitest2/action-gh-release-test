@@ -47,6 +47,10 @@ done
 
 The driver dispatches reviewed workflows on testbed `main`. It reports exact URLs as it dispatches, then the harness SHA, run attempt, and conclusion. A non-success conclusion or cleanup error exits nonzero. `--suite isolated`, `--suite legacy`, and `--suite contracts` select parts of the default gate; `--list` performs no API calls. The `isolated` group requires an idle testbed: do not run the two refs concurrently. If a dispatch response is ambiguous, find the existing run before retrying.
 
+## Optional ambiguity observation
+
+`OBSERVE_AMBIGUOUS_UPLOAD=1 node scripts/faults.mjs "$ABSOLUTE_ACTION_CHECKOUT" "$SHA"` models a failed upload followed by a same-name, equal-size asset belonging to a different writer. It compares actual downloaded bytes. A mismatch **fails** the observation, not the supported single-publisher suite. This is not a reason to delete the other asset or retry its replacement.
+
 ## Scenario ownership
 
 All names below denote files in [`.github/workflows/`](.github/workflows/). The driver is the executable case inventory; this table explains what each group proves.

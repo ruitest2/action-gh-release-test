@@ -36,6 +36,7 @@ function release({ databaseId: id, tagName: tag_name }) {
 }
 
 const requests = [];
+const hydrationTimes = [];
 const violations = [];
 let pageBytes = 0;
 const server = createServer(async (req, res) => {
@@ -96,6 +97,7 @@ const server = createServer(async (req, res) => {
     const match = matches.find(node => url.pathname === `${base}/${node.databaseId}`);
     if (req.method === 'GET' && match) {
       const hydrationStatus = match === matches[0] ? status : 200;
+      hydrationTimes.push(performance.now());
       requests.push(`hydrate-${match.databaseId}:${hydrationStatus}`);
       if (hydrationStatus !== 200) return send(hydrationStatus, { message: marker });
       return send(200, release(match));
@@ -145,6 +147,14 @@ try {
     expected.push(`${legacy ? 'rest' : 'graphql'}-2`);
     if (!legacy) {
       expected.push(`hydrate-${matches[0].databaseId}:${status}`);
+      // Earlier bundles stop at the first 503. A bounded retry must target
+      // the same read, back off and still propagate the final service failure.
+      if (status === 503 && hydrationTimes.length > 1) {
+        assert.equal(hydrationTimes.length, 3);
+        assert.ok(hydrationTimes[1] - hydrationTimes[0] >= 240, 'missing initial backoff');
+        assert.ok(hydrationTimes[2] - hydrationTimes[1] >= 490, 'missing second backoff');
+        expected.push(`hydrate-${matches[0].databaseId}:503`, `hydrate-${matches[0].databaseId}:503`);
+      }
       if (expectSuccess) expected.push(`hydrate-${matches[1].databaseId}:200`);
     }
   }
