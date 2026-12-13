@@ -1,0 +1,57 @@
+name: Compare committed upload workloads
+run-name: Compare resources ${{ inputs.action_ref }} against v3.0.6
+on:
+  workflow_dispatch:
+    inputs:
+      action_ref:
+        description: Full upstream master-history SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      STABLE: 76df9a0d4636bcedaa4271df5a97749b18adabf5
+      ACTION_REF: ${{ inputs.action_ref }}
+    steps:
+      - name: Require trusted testbed and upstream history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ $GITHUB_REPOSITORY == ruitest2/action-gh-release-test && $GITHUB_REF == refs/heads/main ]]
+          [[ $ACTION_REF =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/softprops/action-gh-release/compare/$ACTION_REF...master?per_page=1" --jq .status | grep -Ex 'ahead|identical'
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: softprops/action-gh-release
+          ref: ${{ env.STABLE }}
+          path: stable
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: softprops/action-gh-release
+          ref: ${{ env.ACTION_REF }}
+          path: candidate
+          persist-credentials: false
+      - name: Compare on one runner with loopback uploads only
+        run: |
+          set -euo pipefail
+          node scripts/resources.mjs "$PWD/stable" "$STABLE" --representative | tee stable.json
+          node scripts/resources.mjs "$PWD/candidate" "$ACTION_REF" --representative --expect-limit 8 | tee candidate.json
+          {
+            echo '### Loopback workloads (not GitHub API throughput)'
+            echo '| Revision | Scenario | Wall ms | MiB/s | Peak RSS KiB | Files | Active | Accepted | Failure |'
+            echo '|---|---|---:|---:|---:|---:|---:|---:|---|'
+            jq -r '.[] | [.sha[0:9],.scenario,.wallMs,.MiBPerSec,.peakRssKiB,.peakOpenFiles,.peakActive,.accepted,(.failure // "none")] | "| " + join(" | ") + " |"' stable.json candidate.json
+          } >> "$GITHUB_STEP_SUMMARY"

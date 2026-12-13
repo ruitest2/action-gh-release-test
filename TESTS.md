@@ -30,6 +30,19 @@ node scripts/resources.mjs "$ABSOLUTE_ACTION_CHECKOUT" "$SHA"
 
 `resources` emits JSON (`--csv` optional) for small files, streamed files, ordered uploads and injected 429/422 failures. The file counter measures concurrent asset handles, not sockets; RSS is the child high-water mark. Compare repeats on the same idle host. For bounded builds add `--expect-limit 4`, `8` or `16` to assert the compiled limit, stop scheduling on failure and drain in-flight uploads. This flag does not change the action. These measurements are not hosted throughput predictions.
 
+For a single hosted comparison against v3.0.6, run `gh workflow run compare-resources.yml -R ruitest2/action-gh-release-test --ref main -f action_ref="$SHA"` with a full upstream master-history commit. Both bundles run on the same Linux runner against loopback, not the live asset service. Keep the per-workload results and the run URL.
+
+For a local POSIX comparison, alternate the two trusted builds, saving each run separately:
+
+```bash
+node scripts/resources.mjs "$STABLE_CHECKOUT" "$STABLE_SHA" --representative > stable.json
+node scripts/resources.mjs "$CANDIDATE_CHECKOUT" "$CANDIDATE_SHA" --representative --expect-limit 8 > candidate.json
+```
+
+`--representative` keeps the five checks above and adds 96 checksum/JSON sidecars, twelve 16 MiB streams, mixed sizes (128 B–8 MiB) in parallel and strict order, and paired stress cases. Compare sidecars with 20 vs 120 ms upload response delay and with a 64-descriptor child limit. Without `--expect-limit`, a verified `EMFILE` on that case is recorded as a failure outcome, never a successful upload; bounded builds must complete. Compare large streams with and without a nominal 50% CPU duty cycle (10 ms run/stop intervals, not a core quota). Only the child pauses; `pausedMs` records the observed pause intervals.
+
+`wallMs` includes child startup through exit, not fixture creation. Rates count accepted files and bytes from first upload request to last response, not the whole action. `peakActive` counts simultaneous upload requests. Compare `failure`, rejected requests, unsent files, open failures (`emfile`), active uploads at the error diagnostic, and publications alongside rates. Every received upload is checked for exact length and digest; successful outputs must match the server's IDs and inventory.
+
 # Qualifying a release
 
 Use a trusted checkout of testbed `main`, Python 3.9+, and an authenticated `gh` that returns a run URL from `gh workflow run`. Run the previous stable first. For an annotated tag, use the **peeled commit**, not the tag object's SHA. The candidate must be the final commit in upstream `master`; replace the candidate **and rerun** if it changes.
