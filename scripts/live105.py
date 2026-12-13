@@ -1,0 +1,84 @@
+"""Run only from reviewed testbed main. A stopped campaign never redispatches a receipt."""
+import argparse
+from datetime import datetime
+import json
+from pathlib import Path
+import re
+import subprocess
+import time
+
+import qualify as q
+
+ROOT = f'repos/{q.REPO}'
+STABLE = '76df9a0d4636bcedaa4271df5a97749b18adabf5'
+CANDIDATE = 'aa29aa0c8101f78575350c106ba845ed032368cc'
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def plan():
+    for pair in range(1, 6):
+        for sha in ((STABLE, CANDIDATE) if pair % 2 else (CANDIDATE, STABLE)):
+            yield pair, sha
+
+
+def collect(run_id, pair, sha, harness):
+    run = q.get_run(run_id)
+    require(run['head_sha'] == harness and run['head_branch'] == 'main' and run['run_attempt'] == 1
+            and run['path'] == '.github/workflows/live105.yml' and run['event'] == 'workflow_dispatch'
+            and run['display_title'] == f'live105-{pair}-{sha}' and str(run['id']) == run_id,
+            'unexpected run identity')
+    if run['status'] != 'completed':
+        subprocess.run(['gh', 'run', 'watch', run_id, '-R', q.REPO, '--interval', '30', '--exit-status'],
+                       check=True, stdout=subprocess.DEVNULL)
+        run = q.get_run(run_id)
+    require(run['conclusion'] == 'success' and run['run_attempt'] == 1, 'failed run; inspect original receipt')
+    job, = q.api(f'{ROOT}/actions/runs/{run_id}/attempts/1/jobs')['jobs']
+    require(job['conclusion'] == 'success' and job['head_sha'] == harness
+            and all(step['conclusion'] == 'success' for step in job['steps']), 'incomplete job')
+    log = q.gh('api', '--allow-escape-sequences', f"{ROOT}/actions/jobs/{job['id']}/logs")
+    payload, = re.findall(r' LIVE105 (\{[^\r\n]+\})\s*$', log, re.M)
+    sample = json.loads(payload)
+    require(sample['runId'] == int(run_id) and sample['pair'] == pair and sample['sha'] == sha
+            and sample['cleanup'] is True and 'Verified release and tag absence' in log, 'invalid receipt')
+    tag = f'perf105-{run_id}-1'
+    tags = q.gh('api', '--paginate', f'{ROOT}/releases?per_page=100', '--jq', '.[].tag_name').splitlines()
+    require(tag not in tags and not q.api(f'{ROOT}/git/matching-refs/tags/{tag}'), 'fixture still present')
+    return sample, datetime.fromisoformat(run['updated_at'].replace('Z', '+00:00')).timestamp()
+
+
+def execute(directory):
+    harness = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+    directory.mkdir()
+    (directory / 'harness').write_text(harness + '\n')
+    for i, (pair, sha) in enumerate(plan()):
+        if i:
+            # One full hour after completion, not after dispatch. No hosted runner sits idle.
+            time.sleep(max(0, completed + 3660 - time.time()))
+        require(q.api(f'{ROOT}/git/ref/heads/main')['object']['sha'] == harness, 'testbed main moved')
+        require(q.api(f'repos/{q.UPSTREAM}/commits/master')['sha'] == CANDIDATE, 'frozen upstream changed')
+        require(q.api(f'{ROOT}/immutable-releases')['enabled'] is False, 'immutable testbed')
+        for status in ('queued', 'in_progress', 'waiting', 'requested', 'pending'):
+            require(not q.api(f'{ROOT}/actions/runs?status={status}&per_page=1')['workflow_runs'], 'testbed busy')
+        path = directory / str(i + 1)
+        path.with_suffix('.intent').write_text(f'{pair} {sha}\n')
+        run_id = q.dispatch(sha, 'live105', {'pair': str(pair), 'action_repository': q.UPSTREAM})
+        path.with_suffix('.receipt').write_text(run_id + '\n')
+        sample, completed = collect(run_id, pair, sha, harness)
+        with (directory / 'samples.jsonl').open('a') as out:
+            print(json.dumps(sample), file=out)
+        print('verified', pair, sha, run_id, flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--execute', type=Path, metavar='NEW_DIRECTORY')
+    args = parser.parse_args()
+    if args.execute:
+        execute(args.execute)
+    else:
+        for entry in plan():
+            print(*entry)

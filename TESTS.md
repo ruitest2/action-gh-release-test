@@ -59,6 +59,14 @@ Run all three rotations. Inspect step durations for GitHub (24 files and strict 
 
 When a live Gitea timing differs, retain the original score. Run `gh workflow run compare-gitea.yml -R ruitest2/action-gh-release-test --ref main -f action_ref="$SHA"` to distinguish runner and image setup from action execution. It pulls each version once on its own runner, rotates the same three revisions across six rounds and starts a fresh Gitea container for each sample. `Gitea sample` logs report microseconds from setup through verified cleanup. Compare creation, overwrite and the full warm-image lifecycle separately using the paired wall-time rule above. These are diagnostic controls, not replacements for cold-run results.
 
+### Frozen v3.1.0 live 105-file check
+
+`python3 -B scripts/live105.py` prints the five-pair alternating order. Only an explicitly authorized comparison may use `--execute NEW_DIRECTORY` on trusted testbed main. It runs ten serialized samples with over an hour between completed jobs and the next dispatch. Each uses the same checked-in stable or candidate bundle, a unique prerelease and 105 new assets, then replaces all 105. Verify every receipt and every downloaded byte before replacing and after replacement. Credentials are scoped to this testbed. Stop on failed or ambiguous writes; reconcile the original run, never redispatch to improve timing.
+
+A preload counts asset handles, process resource usage and request-to-response-header latency. It forwards the real Undici requests to the same dispatcher with a conservative limit of 64 writes per wave and 61 seconds of cooldown after draining. This is a provider-paced comparison, not unrestricted burst throughput. `wallMs` includes pacing. `activeMs` subtracts measured quota waits only. Fixture preparation, downloads and cleanup are outside both clocks. The first 24 receipts are diagnostic, not a replacement for the 105-file gate.
+
+Run `python3 -B scripts/live105-score.py NEW_DIRECTORY/samples.jsonl`. Require both existing wall rules on each phase (paired relative MAD gate and live absolute delta gate), the relative rule on active time independently, and the same per-pair request and RSS checks. Keep all samples, failures, IDs and original Gitea exceptions. No p95 claim from five action timings; use p95 only for the many individual API requests.
+
 # Qualifying a release
 
 Use a trusted checkout of testbed `main`, Python 3.9+, and an authenticated `gh` that returns a run URL from `gh workflow run`. Run the previous stable first. For an annotated tag, use the **peeled commit**, not the tag object's SHA. The candidate must be the final commit in upstream `master`; replace the candidate **and rerun** if it changes.
