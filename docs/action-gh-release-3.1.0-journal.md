@@ -1,5 +1,176 @@
 # v3.1.0 pre-release qualification
 
+## Performance recovery — December 13, 2026
+
+**NO-GO pending explicit risk acceptance.** The action at `aa29aa0c8101f78575350c106ba845ed032368cc` passed the exact functional, integrity, failure, build, local and hosted loopback gates. The live comparison failed the cold Gitea 1.26.4 timing requirement. Same-runner controls found no action slowdown, but that does not turn the failed gate green. The single live 105-file measurement also remains inconclusive. Do not publish or move tags without separate explicit authorization.
+
+Maintainer decision: accept or reject the cold-environment variance in light of the controlled comparison, the limits of live high-fan-out evidence and lower small-file request-window throughput, plus the GHES, policy-visibility and stalled-transport exclusions below. Do not restore unlimited concurrency or replay failed writes to match an unsafe baseline. The release and tag inventories in the testbed matched their pre-run snapshots after the live series. No temporary rulesets remained.
+
+### Recovery work and rejected approaches
+
+The old scheduler held eight upload slots from opening each file to receiving the HTTP response. This serialized the 96 sidecars into twelve waves. In a local three-round cap sweep, 120 ms sidecars took 902, 645, 521, 398, 394 and 283 ms with caps of 16, 24, 32, 48, 64 and 96 respectively. These are exploratory builds, not release qualifications. The 96-request ceiling is below GitHub's [100 concurrent-request secondary limit](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#about-secondary-rate-limits); it is not a promise of quota or a reason to overlap publishers.
+
+- New uploads up to 16 KiB can close the file before transmission. At most 96 snapshots (1.5 MiB of payload excluding HTTP copies) are in flight. Larger assets stream with 128 KiB reads. The POSIX soft limit is checked without credentials; unknown or low limits and low available memory restrict the queue. A single upload remains strictly sequential when ordered. A separate eight-slot budget bounds open files and destructive work, including 422 recovery. Idle capacity can return to either class.
+- A direct-buffer prototype supplied a duplicate content length. The real transport rejected it. Fetch now derives that header for buffers, with redirects disabled to prevent replay. Streaming requests still use the opened handle's length. The build and consumer tests check empty, binary and textual payloads.
+- Review rejected the first scheduler head `06a2672e195f63a503a0fc9e65d06e8254eb97a7`. In a 96-file replacement fixture returning a delayed 429, the old preparation exposed eight missing originals at once, the prototype exposed 96, and the corrected scheduler exposed eight. A failed replacement can still leave **one or more missing files**. The action did not publish or report success. Tests cover both direct replacement and conflict recovery. No failed POST is accepted by name alone.
+- [Scheduler admission](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077121655), [merge CI](https://github.com/softprops/action-gh-release/actions/runs/49077308316) and [smoke](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077310368) passed. All 17 local gates passed but the [first hosted comparison](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077668495) failed two: small files were 3.71% slower against a 1.58% allowance; checksums were 1.76% slower against 1.04%. The artifact reproduced the same failures. These numbers were not rerun away.
+- A six-round local experiment compared synchronous and parallel reads against precomputing the content-type table. Only the latter consistently saved 7–8 ms on the short workloads. The new build resolves MIME conflicts once with the locked dependency and retains the same lookup behavior for all 1,239 extensions. Bundle size: 794,043 → 679,420 bytes. The hosted driver now checks the HTTP type as well as bytes. [Build-change admission](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078427715), [merge CI](https://github.com/softprops/action-gh-release/actions/runs/49078569187) and [smoke](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078571538) passed. The acceptance formula did not change.
+
+| Repository / PR | Reviewed head | Identical squash tree at |
+| --- | --- | --- |
+| [Testbed #58](https://github.com/ruitest2/action-gh-release-test/pull/58) | `90e46cf85c64963c6e758d339a5fd376b1e999ab` | `968e23bc56096673da892c851f9f459cf73e13fc` |
+| [Testbed #59](https://github.com/ruitest2/action-gh-release-test/pull/59) | `baae92c5e46ee671baec83fd808790807e2637a6` | `aa5315a90d21e0606308a6d51e0b36876cf989a6` |
+| [Testbed #60](https://github.com/ruitest2/action-gh-release-test/pull/60) | `e73060ec7d5b8b5e3517ab356e1586a0d0bc49cd` | `24afda100316ca1c48c854c9c1cc67fd51b8c728` |
+| [Testbed #62](https://github.com/ruitest2/action-gh-release-test/pull/62) | `239f515bc7972f18ef11463d4284a276561960ec` | `3f9dde419e1385d27ae3eb4eda3089e813d656f7` |
+| [Testbed #63](https://github.com/ruitest2/action-gh-release-test/pull/63) | `c68598276180d7d3ac5956f4d668ea7691e73b26` | `a9b6d5a7d6187619c7181788fe9d5805cbdcc97c` |
+| [Action #910](https://github.com/softprops/action-gh-release/pull/910) | `82c8227122e3e20fee3beee73c5bb73969e28b78` | `7b5792441c2f8e00abcabce918370d33eb7d5c51` |
+| [Testbed #65](https://github.com/ruitest2/action-gh-release-test/pull/65) | `5fccd0c7d594e8337bc322f2a3c345cd69fa8e3d` | `f7a099a65ac754280792078bbaa61531e0d20731` |
+| [Action #911](https://github.com/softprops/action-gh-release/pull/911) | `dc30ffdf07531194eb0d537cca3bc23d129c15a2` | `aa29aa0c8101f78575350c106ba845ed032368cc` |
+| [Testbed #67](https://github.com/ruitest2/action-gh-release-test/pull/67) | `14059f2441b859bd0cd0a1fd4c1e0b033c05f822` | `97b4a5526f13677704deb961b7a3f37396a8c6a5` |
+| [Testbed #68](https://github.com/ruitest2/action-gh-release-test/pull/68) | `aacc001874ce8483970814b11c0ee9f96be9dfc2` | `da6ae99088e41066f3af1cda39b9b3db1d047ff2` |
+
+### Performance measurements on `aa29aa0c8101f78575350c106ba845ed032368cc`
+
+The [final hosted comparison](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078924357) and local comparison passed all 17 gates per host. Both hosted summaries were independently recomputed from retained observations, including the [rejected result](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077668495/artifacts/16660524689) and the [new result](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078924357/artifacts/16660992536). Five rotating three-revision rounds per host; no tail estimate from five observations. Each row compares identical fixtures. Time is whole-process wall time. The gate compares the median of the paired ratios, not the ratio of the displayed medians. Allowance: twice stable MAD divided by stable median, capped at 10%. Rates use **first upload request to last response**, not process wall time. Failed runs are not counted as successful transfers. Resource columns show stable → final peaks and median request counts.
+
+The distinction matters: the unbounded baseline performs much of its opening and scheduling before the first request. The bounded build overlaps those operations with HTTP, reuses sockets and starts the measured network window earlier. Its 1,000-file hosted runs used 72–79 connections; no upload changes the one-POST-per-asset API. Smaller batches can finish sooner overall even when their request-window throughput is lower. A 96-request cap cannot match unrestricted fan-out at arbitrary latencies. Do not advertise universal throughput parity or assume the cap reserves capacity on a shared token.
+
+#### Ubuntu hosted, loopback
+
+| Workload | Stable ms | Original prep ms | Final ms ± MAD | Final range ms | Paired wall Δ / allowance | Stable → final MiB/s | Peak RSS MiB | Peak files | Peak HTTP | API calls | Result |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| small | 280.1 | 448.1 | 257.3 ± 0.3 | 254.8–257.7 | -8.15% / 1.09% | 30.438 → 12.625 | 105.8 → 98.7 | 96 → 8 | 94 → 40 | 101 → 101 | pass |
+| large | 473.6 | 371.1 | 364.2 ± 5.2 | 359.0–373.8 | -23.00% / 3.57% | 260.756 → 349.727 | 188.0 → 156.8 | 20 → 8 | 20 → 8 | 25 → 25 | pass |
+| preserve_order | 345.2 | 337.0 | 326.3 ± 3.2 | 322.5–329.5 | -5.53% / 1.01% | 0.698 → 0.694 | 101.4 → 97.3 | 1 → 1 | 1 → 1 | 14 → 14 | pass |
+| rate_limit | 263.9 | 245.9 | 237.5 ± 0.3 | 233.4–242.7 | -9.91% / 3.03% | — | 103.4 → 98.3 | 32 → 8 | 32 → 32 | 35 → 35 | pass |
+| partial_failure | 261.0 | 249.7 | 241.7 ± 2.2 | 232.6–244.0 | -8.38% / 2.62% | — | 103.5 → 98.4 | 32 → 8 | 32 → 32 | 35 → 35 | pass |
+| checksums_metadata | 272.8 | 443.4 | 246.9 ± 5.9 | 241.0–260.1 | -9.19% / 4.72% | 0.174 → 0.078 | 106.1 → 98.6 | 96 → 8 | 94 → 38 | 101 → 101 | pass |
+| large_streamed | 822.2 | 505.8 | 492.9 ± 1.9 | 484.7–496.9 | -39.82% / 8.09% | 297.596 → 561.108 | 304.3 → 260.7 | 12 → 8 | 12 → 8 | 17 → 17 | pass |
+| mixed | 378.8 | 294.1 | 287.5 ± 3.0 | 281.9–321.6 | -24.34% / 2.85% | 215.878 → 305.488 | 149.7 → 133.3 | 32 → 8 | 32 → 15 | 37 → 37 | pass |
+| high_latency | 359.9 | 1659.3 | 340.0 ± 3.8 | 334.0–349.4 | -5.53% / 2.08% | 0.058 → 0.043 | 105.7 → 100.9 | 96 → 8 | 96 → 96 | 101 → 101 | pass |
+| limited_fds | 207.7 | 446.6 | 423.4 ± 3.3 | 410.7–428.3 | — | — | 105.7 → 100.9 | 3 → 8 | 2 → 8 | 5 → 101 | stable EMFILE |
+| limited_cpu | 1600.0 | 931.4 | 908.1 ± 4.8 | 895.2–913.2 | -43.55% / 4.46% | 151.153 → 315.338 | 304.7 → 250.6 | 12 → 8 | 12 → 8 | 17 → 17 | pass |
+| mixed_ordered | 604.7 | 543.0 | 527.5 ± 0.8 | 523.0–532.2 | -13.45% / 0.25% | 47.988 → 55.141 | 120.2 → 110.1 | 1 → 1 | 1 → 1 | 21 → 21 | pass |
+| bulk_100 | 276.2 | 467.2 | 253.0 ± 4.1 | 242.3–263.7 | -7.61% / 2.19% | 0.185 → 0.078 | 107.0 → 98.7 | 100 → 8 | 98 → 40 | 106 → 106 | pass |
+| bulk_500 | 626.6 | 1656.7 | 481.2 ± 3.2 | 478.0–486.8 | -22.50% / 2.73% | 0.269 → 0.136 | 171.3 → 120.4 | 500 → 8 | 225 → 56 | 510 → 510 | pass |
+| bulk_1000 | 1014.3 | 3038.7 | 693.2 ± 12.4 | 679.0–712.7 | -31.97% / 2.90% | 0.273 → 0.171 | 239.8 → 139.4 | 1000 → 8 | 327 → 71 | 1014 → 1014 | pass |
+| memory_limited | 864.7 | 545.8 | 541.5 ± 5.0 | 534.4–553.1 | -37.42% / 4.56% | 277.368 → 492.131 | 304.9 → 227.5 | 12 → 8 | 12 → 8 | 17 → 17 | pass |
+| stall | 834.8 | 708.2 | 739.2 ± 0.9 | 738.3–741.8 | -11.45% / 0.34% | — | 117.5 → 98.8 | 192 → 8 | 190 → 96 | 195 → 101 | pass |
+
+#### Darwin arm64, loopback
+
+| Workload | Stable ms | Original prep ms | Final ms ± MAD | Final range ms | Paired wall Δ / allowance | Stable → final MiB/s | Peak RSS MiB | Peak files | Peak HTTP | API calls | Result |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| small | 193.7 | 433.4 | 181.7 ± 1.4 | 180.0–185.5 | -6.23% / 2.59% | 49.917 → 33.274 | 125.2 → 116.4 | 96 → 8 | 96 → 88 | 101 → 101 | pass |
+| large | 286.9 | 284.7 | 261.2 ± 5.7 | 252.7–273.1 | -5.93% / 3.46% | 659.141 → 679.406 | 206.6 → 179.9 | 20 → 8 | 20 → 8 | 25 → 25 | pass |
+| preserve_order | 369.8 | 349.9 | 360.0 ± 5.4 | 341.6–365.4 | -2.64% / 0.37% | 0.675 → 0.670 | 109.3 → 107.4 | 1 → 1 | 1 → 1 | 14 → 14 | pass |
+| rate_limit | 249.4 | 267.9 | 230.4 ± 6.5 | 216.9–248.6 | -9.76% / 10.00% | — | 115.3 → 109.4 | 32 → 8 | 32 → 32 | 35 → 35 | pass |
+| partial_failure | 238.1 | 248.8 | 215.1 ± 1.3 | 211.8–218.7 | -10.69% / 1.05% | — | 116.4 → 110.0 | 32 → 8 | 32 → 32 | 35 → 35 | pass |
+| checksums_metadata | 197.5 | 431.5 | 179.2 ± 2.5 | 172.9–186.8 | -6.40% / 2.43% | 0.293 → 0.207 | 124.8 → 114.1 | 96 → 8 | 96 → 96 | 101 → 101 | pass |
+| large_streamed | 422.8 | 326.2 | 305.1 ± 10.6 | 292.2–325.6 | -27.53% / 4.30% | 780.171 → 1206.409 | 335.4 → 267.9 | 12 → 8 | 12 → 8 | 17 → 17 | pass |
+| mixed | 258.0 | 263.6 | 207.1 ± 1.4 | 205.6–227.4 | -19.75% / 1.12% | 511.310 → 619.175 | 170.5 → 142.1 | 32 → 8 | 32 → 22 | 37 → 37 | pass |
+| high_latency | 298.2 | 1656.2 | 278.1 ± 4.1 | 272.8–282.2 | -6.73% / 2.53% | 0.067 → 0.061 | 125.1 → 114.5 | 96 → 8 | 96 → 96 | 101 → 101 | pass |
+| limited_fds | 188.2 | 449.0 | 435.2 ± 1.6 | 432.5–444.3 | — | — | 115.6 → 111.0 | 3 → 8 | 2 → 8 | 5 → 101 | stable EMFILE |
+| limited_cpu | 804.6 | 557.1 | 535.6 ± 16.4 | 519.2–561.2 | -34.11% / 1.36% | 358.657 → 621.721 | 336.0 → 267.2 | 12 → 8 | 12 → 8 | 17 → 17 | pass |
+| mixed_ordered | 577.0 | 557.8 | 526.9 ± 7.4 | 518.4–555.7 | -9.68% / 3.32% | 53.970 → 57.201 | 140.6 → 118.2 | 1 → 1 | 1 → 1 | 21 → 21 | pass |
+| bulk_100 | 203.6 | 469.9 | 185.7 ± 0.6 | 185.1–203.8 | -3.34% / 9.14% | 0.306 → 0.196 | 127.0 → 115.1 | 100 → 8 | 100 → 89 | 106 → 106 | pass |
+| bulk_500 | 299.1 | 1669.1 | 285.8 ± 0.7 | 283.2–288.1 | -4.60% / 0.70% | 0.893 → 0.324 | 195.9 → 142.0 | 500 → 8 | 478 → 96 | 510 → 510 | pass |
+| bulk_1000 | 432.6 | 3135.5 | 418.1 ± 8.2 | 409.8–433.5 | -3.87% / 1.08% | 1.135 → 0.348 | 274.5 → 165.0 | 1000 → 8 | 796 → 96 | 1014 → 1014 | pass |
+| memory_limited | 446.1 | 335.6 | 328.6 ± 17.5 | 307.1–366.6 | -25.48% / 2.21% | 719.424 → 1109.057 | 334.4 → 242.7 | 12 → 8 | 12 → 8 | 17 → 17 | pass |
+| stall | 729.0 | 689.7 | 678.5 ± 1.6 | 676.6–680.4 | -7.03% / 0.77% | — | 142.1 → 116.5 | 192 → 8 | 192 → 96 | 195 → 101 | pass |
+
+#### Additional wildcard control
+
+Repeated the same sidecar generation and checks with a single `asset-*` pattern rather than named inputs. The first five rounds missed the 500-file allowance (+2.88% vs 1.81%). To estimate tails, retained all five and added 15 rounds for **every** workload. Below are all 20 rounds, same formula, nearest-rank p95. The 96-file case uses 120 ms delay; other sizes use 20 ms. These controls supplement rather than replace the hosted gate.
+
+| Single wildcard | Stable ms | Original prep ms | Final ms | Paired Δ / allowance | Stable → final p95 ms |
+|---|---:|---:|---:|---:|---:|
+| 96 | 289.4 | 1636.9 | 280.0 | -3.33% / 2.43% | 299.0 → 303.9 |
+| 105 | 192.6 | 472.2 | 185.9 | -3.13% / 3.02% | 199.6 → 204.0 |
+| 500 | 290.1 | 1641.7 | 292.8 | +1.03% / 4.60% | 305.9 → 305.9 |
+| 1000 | 421.0 | 3147.5 | 421.1 | +0.46% / 6.00% | 467.2 → 442.6 |
+
+### Applicable regression and risk boundaries
+
+The released baseline was `76df9a0d4636bcedaa4271df5a97749b18adabf5`. The original preparation was `29f7d8d3776b6e2cd9f5e2807e6e230f893b6f62`. The two new master merges are `7b5792441c2f8e00abcabce918370d33eb7d5c51` and `aa29aa0c8101f78575350c106ba845ed032368cc`. The latter shipped `dist/index.js` SHA-256 `cedfe7bf540916fdcabb823cdf757dc8b4eef3e343f03d6e5bda7d16f277699a`. Fresh install, formatting, both type checks, two byte-identical builds and 315 tests passed. Coverage was 96.82% statements, 94.51% branches, 96.72% functions and 97.83% lines. The testbed passed 52 Node tests, 12 Python tests and actionlint on the six affected workflows after the collector and diagnostic changes. Production audit found no known vulnerabilities. npm verified 88 registry signatures and 54 attestations. npm warned that esbuild and the optional fsevents install scripts have no explicit allowScripts policy; no trust settings changed.
+
+All 16 integrity and 24 transport cases plus the extra ambiguous-POST observation passed against the checked-out merge. A lost PATCH failed without replay. A missing POST receipt failed without name-only adoption. Publication stayed off after faults, and reruns verified remote bytes. Large streamed transfers preserved incremental SHA-256 and receipt checks. Ordered publishing used one handle and one active upload. The 64-descriptor run completed all 96 files; stable exhausted descriptors. The stall test left 94 of 192 files unscheduled after rejection, drained started operations and did not publish.
+
+The retry window bounds scheduling, not the lifetime of a transfer. The shipped Undici HTTP/1 path has separate header and body timers (300 s defaults); it refreshes timers on backpressure and response progress. Neither that nor an action-side timer on stream pulls proves remote progress. A proxy, blocked local read or trickling connection can still keep a job open. Use workflow-level timeouts. No arbitrary total upload deadline or blind POST replay was added. Replacement remains non-atomic. Serialize publishers. Unavailable digests do not certify bytes. A mismatch visible only after publication fails without an automated rollback. Large combined step outputs are not certified for promotion past the job output limit. No live GHES endpoint was available; repository-wide upstream Actions-policy inspection returned HTTP 403. No independent-writer observation is counted as a supported guarantee.
+
+### Functional workflows
+
+All 35 cases per revision passed on attempt 1. Stable ran on testbed `24afda100316ca1c48c854c9c1cc67fd51b8c728`, the scheduler on `a9b6d5a7d6187619c7181788fe9d5805cbdcc97c`, and the optimized bundle on `f7a099a65ac754280792078bbaa61531e0d20731`. Each matrix cleaned nine retained fixtures including one intentional Windows draft. Policy outcomes verify the diagnostic and state rather than treating the failing inner action as a pass. Linux-only identical-byte assertions supplement the three-platform receipt, byte, overwrite and skip checks.
+
+| Core case or control | Stable | Scheduler | MIME build |
+| --- | --- | --- | --- |
+| e2e | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076489047) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077496565) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078776817) |
+| qualify-assets | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076685274) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077678296) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078967608) |
+| qualify-lookup | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076687990) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077680484) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078969866) |
+| qualify-metadata | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076698175) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077689583) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078978769) |
+| repro-append-body | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076491093) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077498443) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078778755) |
+| repro-assets-output | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076493041) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077500608) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078781017) |
+| repro-assets-output-windows | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076495079) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077502878) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078783237) |
+| repro-blocked-tag control_mode=blocked-tag | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076820852) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077813777) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49079105872) |
+| repro-blocked-tag control_mode=invalid-action-token | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076822969) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077816699) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49079108278) |
+| repro-body-too-long | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076497428) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077505367) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078785991) |
+| repro-brace-glob | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076499616) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077507786) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078788216) |
+| repro-dm-asset | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076501944) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077510152) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078790478) |
+| repro-dotfile | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076504034) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077512393) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078792875) |
+| repro-draft-false | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076506374) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077514624) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078795062) |
+| repro-empty-token | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076508647) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077516700) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078797274) |
+| repro-existing-draft draft_mode=keep | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076541618) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077545896) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078826761) |
+| repro-existing-draft draft_mode=publish | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076544089) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077548154) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078829559) |
+| repro-existing-release-ref-tag | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076510836) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077518895) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078799357) |
+| repro-finalize-race | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076512962) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077520988) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078801631) |
+| repro-gitea-overwrite gitea_version=1.24.7 | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076551241) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077555942) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078836361) |
+| repro-gitea-overwrite gitea_version=1.26.4 | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076553618) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077558398) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078838281) |
+| repro-home-tilde path_case=home-tilde | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076546428) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077550553) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078832025) |
+| repro-home-tilde path_case=working-directory | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076548959) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077553333) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078834141) |
+| repro-make-latest | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076379052) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077382301) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078656745) |
+| repro-many-files | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076515468) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077523171) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078803751) |
+| repro-omit-name | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076457218) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077464727) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078743915) |
+| repro-paren-asset | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076518018) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077525422) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078805870) |
+| repro-preserve-order | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076520503) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077527638) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078808010) |
+| repro-previous-tag-release-notes | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076523050) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077529845) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078810206) |
+| repro-race | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076525753) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077531841) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078812775) |
+| repro-release-discussion | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076528153) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077534793) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078815199) |
+| repro-target-commitish | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076531138) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077537069) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078817312) |
+| repro-unicode-asset | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076533398) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077539128) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078819650) |
+| repro-windows | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076536409) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077541668) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078822180) |
+| repro-windows-glob | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076538970) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077543754) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078824312) |
+
+### Live provider measurements
+
+Three serial rotations against the same harness `f7a099a65ac754280792078bbaa61531e0d20731`. All 36 workflow runs passed their assertions and verified cleanup. The live **timing** gate failed for the cold Gitea 1.26.4 lifecycle against stable. The numbers below link every independent run in rotation order. Gate: median paired differences, twice baseline MAD capped at 10%, with a one-second floor for step timestamps. No p95 from three samples.
+
+| Live workload (seconds) | Stable | Original prep | Final | Median paired Δ vs stable | Allowance |
+| --- | --- | --- | --- | --- | --- |
+| bulk-24 | [7](https://github.com/ruitest2/action-gh-release-test/actions/runs/49084085671), [8](https://github.com/ruitest2/action-gh-release-test/actions/runs/49085884923), [7](https://github.com/ruitest2/action-gh-release-test/actions/runs/49086576233) | [8](https://github.com/ruitest2/action-gh-release-test/actions/runs/49084508711), [8](https://github.com/ruitest2/action-gh-release-test/actions/runs/49085206403), [8](https://github.com/ruitest2/action-gh-release-test/actions/runs/49086926045) | [7](https://github.com/ruitest2/action-gh-release-test/actions/runs/49084860230), [7](https://github.com/ruitest2/action-gh-release-test/actions/runs/49085539938), [8](https://github.com/ruitest2/action-gh-release-test/actions/runs/49086225870) | +0 | 1.0 |
+| ordered | [8](https://github.com/ruitest2/action-gh-release-test/actions/runs/49084260863), [7](https://github.com/ruitest2/action-gh-release-test/actions/runs/49085956794), [7](https://github.com/ruitest2/action-gh-release-test/actions/runs/49086655312) | [8](https://github.com/ruitest2/action-gh-release-test/actions/runs/49084578318), [7](https://github.com/ruitest2/action-gh-release-test/actions/runs/49085282734), [8](https://github.com/ruitest2/action-gh-release-test/actions/runs/49087007355) | [9](https://github.com/ruitest2/action-gh-release-test/actions/runs/49084937844), [7](https://github.com/ruitest2/action-gh-release-test/actions/runs/49085617896), [7](https://github.com/ruitest2/action-gh-release-test/actions/runs/49086301413) | +0 | 1.0 |
+| gitea-1.24.7 | [14](https://github.com/ruitest2/action-gh-release-test/actions/runs/49084337454), [14](https://github.com/ruitest2/action-gh-release-test/actions/runs/49086030776), [13](https://github.com/ruitest2/action-gh-release-test/actions/runs/49086734367) | [14](https://github.com/ruitest2/action-gh-release-test/actions/runs/49084646439), [12](https://github.com/ruitest2/action-gh-release-test/actions/runs/49085357222), [9](https://github.com/ruitest2/action-gh-release-test/actions/runs/49087082338) | [12](https://github.com/ruitest2/action-gh-release-test/actions/runs/49085012300), [18](https://github.com/ruitest2/action-gh-release-test/actions/runs/49085697594), [9](https://github.com/ruitest2/action-gh-release-test/actions/runs/49086377003) | -2 | 1.0 |
+| gitea-1.26.4 | [12](https://github.com/ruitest2/action-gh-release-test/actions/runs/49084405738), [9](https://github.com/ruitest2/action-gh-release-test/actions/runs/49086109936), [11](https://github.com/ruitest2/action-gh-release-test/actions/runs/49086808360) | [8](https://github.com/ruitest2/action-gh-release-test/actions/runs/49084724991), [12](https://github.com/ruitest2/action-gh-release-test/actions/runs/49085427576), [9](https://github.com/ruitest2/action-gh-release-test/actions/runs/49087153023) | [9](https://github.com/ruitest2/action-gh-release-test/actions/runs/49085086426), [12](https://github.com/ruitest2/action-gh-release-test/actions/runs/49085769121), [14](https://github.com/ruitest2/action-gh-release-test/actions/runs/49086449603) | +3 | 1.1 |
+
+- The initial log collection stopped after the [first successful run](https://github.com/ruitest2/action-gh-release-test/actions/runs/49084085671) because `gh` rejected terminal control sequences. The local collector correction in testbed PR 67 revalidated that same run's receipt and resumed at case two. The ledger contains 36 unique dispatches and 36 samples, not 37. All 18 GitHub release fixtures were absent and 18 Gitea container/volume cleanup receipts were present. No cold-run timing was replaced. The original preparation is also scored separately: paired differences were −1 s for bulk, 0 s for ordered, 0 s on 1.24.7 and +1 s on 1.26.4, all within allowance.
+- The separate core 105-file GitHub action step measured [7 s on stable](https://github.com/ruitest2/action-gh-release-test/actions/runs/49076515468), [9 s after scheduling](https://github.com/ruitest2/action-gh-release-test/actions/runs/49077523171) and [9 s after MIME optimization](https://github.com/ruitest2/action-gh-release-test/actions/runs/49078803751). These are individual coarse samples, not proof of live parity at 105. The pre-recovery 16 s observation belongs to an earlier round. No repeated 500/1,000-file stress was sent to GitHub. Those are loopback tests, not a way around provider limits.
+- For Gitea 1.26.4, the final and stable clocks from first release-ready log flush to second were 0.269/0.276 s, 0.218/0.273 s and 0.301/0.225 s. That interval includes download and verification, not pure action time. In the two slower pairs, most of the difference occurred before the first receipt. Cold image pull alone added 0.98 and 1.22 s respectively; the original logs did not separate initialization from the first action call.
+
+#### Same-runner Gitea diagnosis
+
+[Six rotating rounds per version](https://github.com/ruitest2/action-gh-release-test/actions/runs/49087639391), with one image pull per runner and fresh containers for every sample. All 36 verified release identity, replacement, downloaded bytes and removal of the container, volumes and credentials. Both full warm-image lifecycle gates and all four action-call gates passed. Measured with microsecond timestamps and the same twice-MAD relative rule (10% ceiling). This controls for image retrieval and runner choice. It does not supersede the original cold-run failure.
+
+| Gitea | Phase | Stable ms | Original prep ms | Final ms | Paired Δ / allowance |
+|---|---|---:|---:|---:|---:|
+| 1.24.7 | create | 2201.8 | 2202.4 | 2195.3 | -0.39% / 0.32% |
+| 1.24.7 | overwrite | 149.0 | 151.7 | 143.5 | -4.38% / 1.05% |
+| 1.24.7 | lifecycle | 6162.1 | 6672.6 | 6144.9 | -0.10% / 0.75% |
+| 1.26.4 | create | 2188.4 | 2187.4 | 2177.9 | -0.51% / 0.33% |
+| 1.26.4 | overwrite | 154.6 | 159.0 | 149.5 | -3.33% / 3.82% |
+| 1.26.4 | lifecycle | 7187.0 | 6671.0 | 6146.4 | -7.68% / 10.00% |
+
+
+## Historical qualification of the original preparation (29f7d8d)
+
 **NO-GO under the no-performance-regression requirement.** No tag or upstream release was created. Correctness gates passed; small-file and high-latency batches materially regressed versus stable. Keep the verified SHA distinct from the published v3 tag. Do not promote without a measured correction and new exact-SHA qualification or an explicit change to the performance requirement.
 
 | Revision | Exact upstream commit | Shipped dist/index.js SHA-256 |
