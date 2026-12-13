@@ -19,17 +19,28 @@ permissions:
 jobs:
   repro:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       TAG_NAME: v645.${{ github.run_id }}.${{ github.run_attempt }}
-      EXPECTED_ORDER_JSON: '["z-last.txt","a-first.txt","m-middle.txt"]'
     steps:
-      - uses: actions/checkout@v6
-
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
-          repository: ${{ inputs.action_repository }}
+          persist-credentials: false
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          repository: softprops/action-gh-release
           ref: ${{ inputs.action_ref }}
           path: action-under-test
+          persist-credentials: false
+
+      - name: Verify upstream checkout
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: await require('./scripts/live-fixture.cjs').verify(github, context)
+      - name: Check repository quota
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: await require('./scripts/candidate-quota.cjs')(github)
 
       - name: Prepare ordered assets
         run: |
@@ -38,9 +49,14 @@ jobs:
           printf 'a file for %s\n' "${TAG_NAME}" > preserve-order/a-first.txt
           printf 'm file for %s\n' "${TAG_NAME}" > preserve-order/m-middle.txt
 
+      - name: Reserve run tag
+        id: reserve
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: await require('./scripts/live-fixture.cjs').reserve(github, context)
+
       - name: Attempt release
         id: release
-        continue-on-error: true
         uses: ./action-under-test
         with:
           tag_name: ${{ env.TAG_NAME }}
@@ -53,67 +69,20 @@ jobs:
             preserve-order/m-middle.txt
 
       - name: Summarize preserve_order outcome
-        if: always()
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         env:
-          RELEASE_OUTCOME: ${{ steps.release.outcome }}
-          TAG_NAME: ${{ env.TAG_NAME }}
-          EXPECTED_ORDER_JSON: ${{ env.EXPECTED_ORDER_JSON }}
+          ACTION_ID: ${{ steps.release.outputs.id }}
+          ASSETS_OUTPUT: ${{ steps.release.outputs.assets }}
         with:
-          github-token: ${{ github.token }}
-          script: |
-            const expectedOrder = JSON.parse(process.env.EXPECTED_ORDER_JSON);
-            const { owner, repo } = context.repo;
-            const releases = await github.paginate(github.rest.repos.listReleases, {
-              owner,
-              repo,
-              per_page: 100,
-            });
-            const release = releases.find((candidate) => candidate.tag_name === process.env.TAG_NAME);
-            const actualOrder = release ? release.assets.map((asset) => asset.name) : [];
-
-            const summary = {
-              tag_name: process.env.TAG_NAME,
-              step_outcome: process.env.RELEASE_OUTCOME,
-              expected_order: expectedOrder,
-              actual_order: actualOrder,
-              release_id: release?.id ?? null,
-            };
-
-            await core.summary
-              .addHeading("Preserve order summary")
-              .addCodeBlock(JSON.stringify(summary, null, 2), "json")
-              .write();
-
-            if (!release) {
-              core.setFailed(`no release found for ${process.env.TAG_NAME}`);
-            } else if (process.env.RELEASE_OUTCOME !== "success" ||
-                       JSON.stringify(actualOrder.sort()) !== JSON.stringify([...expectedOrder].sort())) {
-              core.setFailed("release did not contain the three requested assets");
-            }
+          script: await require('./scripts/live-fixture.cjs').inspect(github, context, core)
 
       - name: Cleanup draft release
-        if: always()
-        uses: actions/github-script@v8
+        if: always() && steps.reserve.outcome == 'success'
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         env:
-          TAG_NAME: ${{ env.TAG_NAME }}
+          ACTION_ID: ${{ steps.release.outputs.id }}
         with:
-          github-token: ${{ github.token }}
-          script: |
-            const { owner, repo } = context.repo;
-            const releases = await github.paginate(github.rest.repos.listReleases, {
-              owner,
-              repo,
-              per_page: 100,
-            });
-            const release = releases.find((candidate) => candidate.tag_name === process.env.TAG_NAME);
-            if (release) {
-              await github.rest.repos.deleteRelease({
-                owner,
-                repo,
-                release_id: release.id,
-              });
-            }
+          script: await require('./scripts/release-harness.js').cleanupAssetFixture(github, context, core, process.env.TAG_NAME)
 
   upload-order:
     needs: repro

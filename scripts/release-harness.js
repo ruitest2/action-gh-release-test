@@ -53,9 +53,9 @@ async function cleanupAssetFixture(github, context, core, tag) {
   assert.match(attempt, /^\d+$/);
   assert.ok(Number.isSafeInteger(context.runId));
   const os = {Linux: 'ubuntu', Windows: 'windows', macOS: 'macos'}[process.env.RUNNER_OS];
-  const smoke = context.workflow === 'e2e' && context.eventName === 'workflow_dispatch';
-  if (smoke) {
-    assert.equal(tag, `ve2e.${context.runId}.${attempt}`);
+  const prefix = {e2e: 've2e', 'repro-many-files': 'v335', 'repro-preserve-order': 'v645'}[context.workflow];
+  if (prefix && context.eventName === 'workflow_dispatch') {
+    assert.equal(tag, `${prefix}.${context.runId}.${attempt}`);
     const ref = await github.rest.git.getRef({...coords, ref: `tags/${tag}`});
     assert.equal(ref.data.object.sha, context.sha, 'ref moved; inspect before cleanup');
   } else {
@@ -63,9 +63,17 @@ async function cleanupAssetFixture(github, context, core, tag) {
       tag === `v740.${context.runId}.${attempt}`), 'not this run/attempt/runner fixture');
   }
   const found = await matchingReleases(github, coords, tag);
+  const live = prefix === 'v335' || prefix === 'v645';
+  if (live) assert.ok(found.length <= 1, 'multiple releases; inspect before cleanup');
   for (const {id} of found) {
     const params = {...coords, release_id: id};
-    assert.equal((await github.rest.repos.getRelease(params)).data.tag_name, tag);
+    const {data} = await github.rest.repos.getRelease(params);
+    assert.equal(data.tag_name, tag);
+    if (live) {
+      assert.equal(data.name, `${prefix === 'v335' ? 'Many files' : 'Preserve order'} repro ${tag}`);
+      assert.equal(data.author.login, 'github-actions[bot]');
+      if (process.env.ACTION_ID) assert.equal(id, Number(process.env.ACTION_ID));
+    }
     await github.rest.repos.deleteRelease(params);
   }
   await deleteTagIfExists({github, ...coords, tag});

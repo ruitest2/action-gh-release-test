@@ -1,5 +1,5 @@
 name: repro-many-files
-run-name: repro-many-files-${{ inputs.action_ref }}
+run-name: repro-many-files-${{ inputs.asset_count }}-${{ inputs.action_ref }}
 
 on:
   workflow_dispatch:
@@ -12,6 +12,11 @@ on:
         description: Action ref to test
         required: true
         default: v3.0.2
+      asset_count:
+        description: 105 for pagination coverage, 24 for repeated live measurements
+        type: choice
+        options: ['105', '24']
+        default: '105'
 
 permissions:
   contents: write
@@ -19,27 +24,46 @@ permissions:
 jobs:
   repro:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       TAG_NAME: v335.${{ github.run_id }}.${{ github.run_attempt }}
+      ASSET_COUNT: ${{ inputs.asset_count }}
     steps:
-      - uses: actions/checkout@v6
-
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
-          repository: ${{ inputs.action_repository }}
+          persist-credentials: false
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          repository: softprops/action-gh-release
           ref: ${{ inputs.action_ref }}
           path: action-under-test
+          persist-credentials: false
+
+      - name: Verify upstream checkout
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: await require('./scripts/live-fixture.cjs').verify(github, context)
+      - name: Check repository quota
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: await require('./scripts/candidate-quota.cjs')(github)
 
       - name: Prepare many assets
         run: |
+          [[ $ASSET_COUNT == 105 || $ASSET_COUNT == 24 ]]
           mkdir many-files
-          for i in $(seq 1 105); do
+          for i in $(seq 1 "$ASSET_COUNT"); do
             printf 'file %s for %s\n' "$i" "$TAG_NAME" > "many-files/file-$i.txt"
           done
 
+      - name: Reserve run tag
+        id: reserve
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: await require('./scripts/live-fixture.cjs').reserve(github, context)
+
       - name: Attempt release with many assets
         id: release
-        continue-on-error: true
         uses: ./action-under-test
         with:
           tag_name: ${{ env.TAG_NAME }}
@@ -47,71 +71,17 @@ jobs:
           files: many-files/*.txt
 
       - name: Assert all assets uploaded
-        if: always()
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         env:
-          TAG_NAME: ${{ env.TAG_NAME }}
-          RELEASE_OUTCOME: ${{ steps.release.outcome }}
+          ACTION_ID: ${{ steps.release.outputs.id }}
+          ASSETS_OUTPUT: ${{ steps.release.outputs.assets }}
         with:
-          github-token: ${{ github.token }}
-          script: |
-            const { owner, repo } = context.repo;
-            const { data: release } = await github.rest.repos.getReleaseByTag({
-              owner,
-              repo,
-              tag: process.env.TAG_NAME,
-            });
-            const assetNames = release.assets.map((asset) => asset.name);
-            const summary = {
-              tag_name: process.env.TAG_NAME,
-              step_outcome: process.env.RELEASE_OUTCOME,
-              asset_count: assetNames.length,
-              first_assets: assetNames.slice(0, 10),
-              last_assets: assetNames.slice(-10),
-            };
-
-            core.summary
-              .addHeading("Many files summary")
-              .addCodeBlock(JSON.stringify(summary, null, 2), "json")
-              .write();
-
-            if (assetNames.length !== 105) {
-              core.setFailed("did not upload all 105 assets");
-            }
+          script: await require('./scripts/live-fixture.cjs').inspect(github, context, core)
 
       - name: Cleanup release and tag
-        if: always()
-        uses: actions/github-script@v8
+        if: always() && steps.reserve.outcome == 'success'
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         env:
-          TAG_NAME: ${{ env.TAG_NAME }}
+          ACTION_ID: ${{ steps.release.outputs.id }}
         with:
-          github-token: ${{ github.token }}
-          script: |
-            const { owner, repo } = context.repo;
-            try {
-              const { data: release } = await github.rest.repos.getReleaseByTag({
-                owner,
-                repo,
-                tag: process.env.TAG_NAME,
-              });
-              await github.rest.repos.deleteRelease({
-                owner,
-                repo,
-                release_id: release.id,
-              });
-            } catch (error) {
-              if (error.status !== 404) {
-                throw error;
-              }
-            }
-            try {
-              await github.request("DELETE /repos/{owner}/{repo}/git/refs/{ref}", {
-                owner,
-                repo,
-                ref: `tags/${process.env.TAG_NAME}`,
-              });
-            } catch (error) {
-              if (error.status !== 404) {
-                throw error;
-              }
-            }
+          script: await require('./scripts/release-harness.js').cleanupAssetFixture(github, context, core, process.env.TAG_NAME)

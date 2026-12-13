@@ -9,9 +9,9 @@ const context = {workflow: 'e2e', eventName: 'workflow_dispatch', runId: 314, sh
   repo: {owner: 'ruitest2', repo: 'action-gh-release-test'}};
 const summary = {addHeading() { return this; }, addCodeBlock() { return this; }, write() {}};
 
-function fixture({sha = context.sha, actual = tag} = {}) {
-  const releases = new Map([[8, tag], [9, 'unrelated']]);
-  const refs = new Map([[`tags/${tag}`, sha], ['tags/unrelated', context.sha]]);
+function fixture({sha = context.sha, tag: fixtureTag = tag, actual = fixtureTag, workflow = context.workflow} = {}) {
+  const releases = new Map([[8, fixtureTag], [9, 'unrelated']]);
+  const refs = new Map([[`tags/${fixtureTag}`, sha], ['tags/unrelated', context.sha]]);
   const github = {
     paginate: async (_, params, select) => select({data: [...releases].map(([id, tag_name]) => ({id, tag_name}))}),
     request: async (_, {ref}) => refs.delete(ref),
@@ -20,12 +20,22 @@ function fixture({sha = context.sha, actual = tag} = {}) {
         if (!refs.has(ref)) throw Object.assign(new Error('missing'), {status: 404});
         return {data: {object: {sha: refs.get(ref)}}};
       }},
-      repos: {getRelease: async () => ({data: {tag_name: actual}}),
+      repos: {getRelease: async () => ({data: {tag_name: actual, name: `Many files repro ${fixtureTag}`,
+        author: {login: 'github-actions[bot]'}}}),
         deleteRelease: async ({release_id}) => releases.delete(release_id)},
     },
   };
-  return {releases, refs, clean: name => cleanupAssetFixture(github, context, {summary}, name)};
+  return {releases, refs, clean: name => cleanupAssetFixture(github, {...context, workflow}, {summary}, name)};
 }
+
+test('a second same-tag release voids ownership; never delete either or move the tag', async () => {
+  const liveTag = `v335.314.${attempt}`;
+  const f = fixture({tag: liveTag, workflow: 'repro-many-files'});
+  f.releases.set(10, liveTag);
+  await assert.rejects(f.clean(liveTag), /multiple releases/);
+  assert.deepEqual([...f.releases.keys()], [8, 9, 10]);
+  assert.ok(f.refs.has(`tags/${liveTag}`));
+});
 
 test('only deletes the reserved smoke fixture', async () => {
   const f = fixture();
