@@ -24,12 +24,17 @@ permissions: {}
 jobs:
   admit:
     runs-on: ubuntu-latest
+    timeout-minutes: 18
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Check API headroom before creating fixtures
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: await require('./scripts/candidate-quota.cjs')(github)
       - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         with:
           script: await require('./scripts/admit-candidate.cjs')(github, context)
