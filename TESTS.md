@@ -15,6 +15,8 @@ Only after admission does the asset contract receive a run-scoped testbed `conte
 
 Admission checks the installation's REST budget before validating the pinned candidate. The three-platform suite uses more than 100 requests for asset downloads and inventory checks alone. Leave 400 requests for the complete run, cleanup and unrelated activity. If below that floor, the job waits once for a reset within 15 minutes, then checks again. For longer waits, dispatch after the reported reset. This is a preflight, not a reservation: avoid overlapping large suites. On a cleanup failure, inspect only the exact `qual-assets-<run>-<attempt>-<os>-latest` fixtures, confirm the recorded tag target and release ID before removal and verify absence of both.
 
+The sole non-master candidate exception is [maintenance PR #918](https://github.com/softprops/action-gh-release/pull/918). It requires the reviewed PR number, repository, dispatcher, two specific maintainer commits, v3.0.6 base, tree, bundle SHA-256 and an unchanged `maintenance/3.0.x` tip. Release qualification on master is unchanged. Run the identity, transport, creation, streaming and platform checks on this line. Do not apply v3.1-only lifecycle output, prepublication integrity or scheduler assertions to the legacy runtime.
+
 # Local transport, recovery and resource checks
 
 `loopback.yml` runs both drivers against pinned v3.0.6 on testbed PRs and main, or the admitted SHA in `candidate.yml`. Check the final output file against the server state, including draft creation, publication, generated notes, append, multiline, empty and truncated bodies. Older bundles retain the original output contract; `created`, `tag_name` and `body` are asserted when declared by the checked-in manifest.

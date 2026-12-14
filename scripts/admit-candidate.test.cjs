@@ -45,6 +45,13 @@ for (const [name, change] of Object.entries({
   moved: f => f.pull.head.sha = 'c'.repeat(40),
   behind: f => f.status.status = 'diverged',
   retarget: f => f.pull.base.ref = 'next',
+  'unlisted maintenance head': f => f.pull.base.ref = 'maintenance/3.0.x',
+  'wrong maintenance PR with valid pins': f => {
+    f.pull.base.ref = 'maintenance/3.0.x';
+    f.context.payload.inputs.action_ref = 'f39143ca084eece81cffc8557e988d388ba44e57';
+    f.context.payload.inputs.base = '76df9a0d4636bcedaa4271df5a97749b18adabf5';
+    f.context.payload.inputs.reviewed_bundle = '22b548d5f715b65b76e15df496109172a42a40d2aff33ab254ef6844f49c0a94';
+  },
   advanced: f => f.pull.base.sha = f.context.payload.inputs.base = 'c'.repeat(40),
   abbreviated: f => f.context.payload.inputs.action_ref = 'abc1234',
   branch: f => f.context.ref = 'refs/heads/other',

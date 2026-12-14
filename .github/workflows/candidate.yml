@@ -12,7 +12,7 @@ on:
         required: true
         type: string
       base:
-        description: Current full master SHA
+        description: Current full master SHA or the reviewed maintenance PR base
         required: true
         type: string
       reviewed_bundle:
