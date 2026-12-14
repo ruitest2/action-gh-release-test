@@ -5,17 +5,25 @@ const {join} = require('node:path');
 const {matchingReleases} = require('./release-harness.js');
 
 const repo = 'ruitest2/action-gh-release-test';
-const stable = '76df9a0d4636bcedaa4271df5a97749b18adabf5';
-const candidate = 'aa29aa0c8101f78575350c106ba845ed032368cc';
+const revisions = {
+  stable: ['76df9a0d4636bcedaa4271df5a97749b18adabf5', 'e83ecc7d564bff536a2fd9f7fe971838ec453f3c5732f25344b013b2c5807eba'],
+  candidate: ['b98ebead2a30fbc378a4972d25146e1605fbbc3b', '7d835dc71b530e3f4b027b86ac086ec9ed68ee9e711d1c97138fe929e13bf369'],
+};
+const [stable] = revisions.stable;
+const [candidate] = revisions.candidate;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const validId = id => Number.isSafeInteger(id) && id > 0;
 const temp = name => join(process.env.RUNNER_TEMP, name);
+
+function count() {
+  return process.env.SINGLE_WAVE === 'true' ? 12 : 105;
+}
 
 function payloads(phase) {
   assert.ok(phase === 'create' || phase === 'replace', 'invalid phase');
   const files = new Map();
   const version = phase === 'create' ? '1.0.0' : '1.0.1';
-  for (let i = 0; i < 35; i++) {
+  for (let i = 0; i < count()/3; i++) {
     const base = `package-${String(i + 1).padStart(2, '0')}`;
     const file = `${base}.bin`;
     const size = 512 * (1 + (i * 7) % 32);
@@ -42,7 +50,7 @@ function prepare(phase) {
 function runTag(context) {
   const {TAG_NAME: tag, GITHUB_RUN_ATTEMPT: attempt} = process.env;
   assert.ok(`${context.repo.owner}/${context.repo.repo}` === repo && /^[a-f0-9]{40}$/.test(context.sha), 'wrong testbed');
-  assert.ok(validId(context.runId) && /^[1-9]\d*$/.test(attempt) && tag === `perf105-${context.runId}-${attempt}`,
+  assert.ok(validId(context.runId) && /^[1-9]\d*$/.test(attempt) && tag === `perf${count()}-${context.runId}-${attempt}`,
     'not this run and attempt');
   return tag;
 }
@@ -151,18 +159,18 @@ async function inspect(phase, github, context) {
   const assets = await api(github.paginate(github.rest.repos.listReleaseAssets,
     {...context.repo, release_id: releaseId, per_page: 100}));
   const inventories = [assets, receipts].map(list => {
-    assert.ok(Array.isArray(list) && list.length === 105, 'expected 105 assets');
+    assert.ok(Array.isArray(list) && list.length === count(), `expected ${count()} assets`);
     const byName = new Map(list.map(item => [item.name, item]));
-    assert.ok(byName.size === 105 && list.every(item => files.has(item.name)), 'unexpected asset names');
+    assert.ok(byName.size === count() && list.every(item => files.has(item.name)), 'unexpected asset names');
     return byName;
   });
   const ids = new Set(assets.map(asset => asset.id));
-  assert.ok(ids.size === 105 && assets.every(asset => validId(asset.id)), 'invalid asset IDs');
+  assert.ok(ids.size === count() && assets.every(asset => validId(asset.id)), 'invalid asset IDs');
   const state = temp(`${tag}.ids.json`);
   if (phase === 'replace') {
     const prior = json(fs.readFileSync(state, 'utf8'));
     assert.ok(prior.releaseId === releaseId, 'release ID changed');
-    assert.ok(Array.isArray(prior.ids) && prior.ids.length === 105 && new Set(prior.ids).size === 105 &&
+    assert.ok(Array.isArray(prior.ids) && prior.ids.length === count() && new Set(prior.ids).size === count() &&
       prior.ids.every(id => validId(id) && !ids.has(id)), 'replacement retained prior asset ID or invalid prior inventory');
   }
   const {token} = await api(github.auth());
@@ -206,4 +214,4 @@ async function cleanup(github, context) {
   assert.ok(!(await api(matchingReleases(github, context.repo, tag))).length, 'release still present');
 }
 
-module.exports = {reserve, prepare, inspect, cleanup};
+module.exports = {revisions, count, reserve, prepare, inspect, cleanup};

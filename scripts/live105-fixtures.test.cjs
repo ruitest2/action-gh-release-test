@@ -11,14 +11,15 @@ const repo = 'ruitest2/action-gh-release-test';
 const tag = 'perf105-47-3';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
-function fixture(t, stable = false) {
+function fixture(t, stable = false, single = false) {
+  const tag = single ? 'perf12-47-3' : 'perf105-47-3';
   const dir = fs.mkdtempSync(join(tmpdir(), 'live105-'));
   const cwd = process.cwd();
   const env = process.env;
   t.after(() => { process.chdir(cwd); process.env = env; fs.rmSync(dir, {recursive: true}); });
   process.chdir(dir);
-  process.env = {...env, RUNNER_TEMP: dir, GITHUB_RUN_ATTEMPT: '3', TAG_NAME: tag,
-    ACTION_REF: stable ? '76df9a0d4636bcedaa4271df5a97749b18adabf5' : 'aa29aa0c8101f78575350c106ba845ed032368cc'};
+  process.env = {...env, RUNNER_TEMP: dir, GITHUB_RUN_ATTEMPT: '3', TAG_NAME: tag, SINGLE_WAVE:String(single),
+    ACTION_REF: stable ? '76df9a0d4636bcedaa4271df5a97749b18adabf5' : 'b98ebead2a30fbc378a4972d25146e1605fbbc3b'};
   const refs = new Map([['tags/other', context.sha]]);
   const releases = new Map([[1, {id: 1, tag_name: `${tag}-other`}]]);
   const release = {id: 9, author: {login: 'github-actions[bot]'}, name: `Performance ${tag}`, tag_name: tag,
@@ -86,10 +87,25 @@ function fixture(t, stable = false) {
     f.write = (extra = '') => fs.writeFileSync(`live105-${phase}.outputs`, Object.entries(f.out)
       .map(([key, value]) => key === 'id' ? `id=${value}\n` : `${key}<<END\n${value}\nEND\n`).join('') + extra);
     f.write();
-    return {releaseId: 9, verified: 105, manifestSha256: hash(JSON.stringify(records))};
+    return {releaseId: 9, verified: single ? 12 : 105, manifestSha256: hash(JSON.stringify(records))};
   };
   return f;
 }
+
+test('single-wave controls use separate tags and verify every receipt and byte', async t => {
+  const f = fixture(t, false, true);
+  await f.reserve();
+  for (const phase of ['create','replace']) {
+    const expected = f.publish(phase);
+    assert.deepEqual(await f.inspect(phase), expected);
+    assert.equal(f.reads.length,12);
+  }
+  process.env.TAG_NAME = tag;
+  await assert.rejects(f.cleanup(), /not this run/);
+  process.env.TAG_NAME = 'perf12-47-3';
+  await f.cleanup();
+  assert.ok(!f.refs.has('tags/perf12-47-3'));
+});
 
 test('candidate verifies every byte and changes every ID without changing filenames or sizes', async t => {
   const f = fixture(t);

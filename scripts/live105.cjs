@@ -6,10 +6,7 @@ const {join, resolve} = require('node:path');
 const fixtures = require('./live105-fixtures.cjs');
 const {verify} = require('./live-fixture.cjs');
 
-const revisions = {
-  stable: ['76df9a0d4636bcedaa4271df5a97749b18adabf5', 'e83ecc7d564bff536a2fd9f7fe971838ec453f3c5732f25344b013b2c5807eba'],
-  candidate: ['b98ebead2a30fbc378a4972d25146e1605fbbc3b', '7d835dc71b530e3f4b027b86ac086ec9ed68ee9e711d1c97138fe929e13bf369'],
-};
+const {revisions} = fixtures;
 const bundle = resolve('action-under-test/dist/index.js');
 const file = name => join(process.env.RUNNER_TEMP, `live105-${name}`);
 
@@ -51,14 +48,19 @@ async function measure(phase, github, context) {
       GITHUB_OUTPUT: output, GITHUB_REF:`refs/tags/${TAG_NAME}`, LIVE105_TRACE: trace},
   });
   const wallMs = performance.now() - start;
+  if (child.status !== 0) {
+    // Never log the child's stdout, error, environment or raw trace.
+    console.log('LIVE105_FAILURE ' + JSON.stringify({phase, status:child.status, ...failureSummary(trace)}));
+  }
   assert.equal(child.status, 0, `action failed during ${phase}; do not repeat the write`);
   const stats = JSON.parse(readFileSync(trace));
   assert.equal(stats.pending + stats.failures + stats.inflight + stats.openAtExit, 0);
-  assert.equal(stats.latencies.upload.length, 105);
-  assert.equal(stats.latencies.delete.length, phase === 'create' ? 0 : 105);
-  assert.equal(stats.pauses, phase === 'create' ? 1 : 3);
+  const count = fixtures.count();
+  assert.equal(stats.latencies.upload.length, count);
+  assert.equal(stats.latencies.delete.length, phase === 'create' ? 0 : count);
+  assert.equal(stats.pauses, count === 12 ? 0 : phase === 'create' ? 1 : 3);
   assert.ok(stats.idleMs >= stats.pauses * 60990 && stats.idleMs < wallMs);
-  assert.ok(stats.opened >= 105 && stats.peakOpenFiles > 0 && stats.peakActive <= 64);
+  assert.ok(stats.opened >= count && stats.peakOpenFiles > 0 && stats.peakActive <= 64);
   const validation = await fixtures.inspect(phase, github, context);
   writeFileSync(file(`${phase}.json`), JSON.stringify({...stats, wallMs, activeMs: wallMs - stats.idleMs, ...validation}), {flag:'wx'});
 }
@@ -70,6 +72,25 @@ async function cleanup(github, context, success) {
   const read = phase => JSON.parse(readFileSync(file(`${phase}.json`)));
   const sample = {...identity(context), cleanup:true, create:read('create'), replace:read('replace')};
   assert.equal(sample.create.releaseId, sample.replace.releaseId);
-  console.log('LIVE105 ' + JSON.stringify(sample));
+  console.log(`LIVE${fixtures.count()} ` + JSON.stringify(sample));
 }
-module.exports = {reserve, measure, cleanup};
+function failureSummary(trace) {
+  let stats;
+  try {
+    stats = JSON.parse(readFileSync(trace, 'utf8'));
+  } catch {
+    return {traceAvailable:false};
+  }
+  const result = {traceAvailable:true, responses:{}};
+  for (const field of ['pending','inflight','failures','pauses','requests','peakActive','opened','openAtExit']) {
+    if (Number.isSafeInteger(stats?.[field]) && stats[field]>=0) result[field]=stats[field];
+  }
+  for (const [key,count] of Object.entries(stats?.responses ?? {})) {
+    if (/^(upload|delete|other):(transport|[1-5][0-9]{2})$/.test(key) && Number.isSafeInteger(count) && count>0) {
+      result.responses[key]=count;
+    }
+  }
+  return result;
+}
+
+module.exports = {reserve, measure, cleanup, failureSummary};
