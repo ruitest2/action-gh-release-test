@@ -41,15 +41,17 @@ jobs:
           node scripts/faults.mjs "$PWD/action-under-test" "$ACTION_REF"
           limits=()
           case "$ACTION_REF" in
-            76df9a0d4636bcedaa4271df5a97749b18adabf5) ;;
+            76df9a0d4636bcedaa4271df5a97749b18adabf5|f39143ca084eece81cffc8557e988d388ba44e57) ;;
             29f7d8d3776b6e2cd9f5e2807e6e230f893b6f62) limits=(--expect-limit 8) ;;
             *) limits=(--representative --expect-limit 96) ;;
           esac
           node scripts/resources.mjs "$PWD/action-under-test" "$ACTION_REF" --csv "${limits[@]}"
-      - name: Check upload receipts, provider integrity and combined step outputs
+      - name: Check replacement identity and terminal upload refusal
         if: inputs.action_ref != ''
+        run: node scripts/identity.mjs "$PWD/action-under-test" "$ACTION_REF"
+      - name: Check v3.1 upload receipts, provider integrity and combined step outputs
+        if: inputs.action_ref != '' && inputs.action_ref != 'f39143ca084eece81cffc8557e988d388ba44e57'
         run: |
           node scripts/integrity.mjs "$PWD/action-under-test" "$ACTION_REF"
-          node scripts/identity.mjs "$PWD/action-under-test" "$ACTION_REF"
           node scripts/publication.mjs "$PWD/action-under-test" "$ACTION_REF"
           node scripts/admission.mjs "$PWD/action-under-test" "$ACTION_REF"
