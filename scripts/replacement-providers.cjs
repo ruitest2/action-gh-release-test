@@ -129,6 +129,24 @@ async function upload(name, version) {
   return {id: result.id, name, bytes};
 }
 
+// A public name can outlive its inventory entry. Require independent bytes
+// for each current ID before any further mutation of this disposable fixture.
+async function verifyId(item) {
+  const signal = AbortSignal.timeout(15000);
+  let response = await fetch(asset(item.id), {signal, redirect: 'manual',
+    headers: {authorization: `Bearer ${env.GH_TOKEN}`, accept: 'application/octet-stream'}});
+  if (response.status === 302) {
+    await response.body?.cancel();
+    const target = new URL(response.headers.get('location'));
+    check(['https://release-assets.githubusercontent.com', 'https://objects.githubusercontent.com'].includes(target.origin)
+      && !target.username && !target.password, 'unexpected download host');
+    response = await fetch(target, {signal, redirect: 'error', credentials: 'omit'});
+  }
+  check(response.status === 200 && Buffer.from(await response.arrayBuffer()).equals(item.bytes),
+    'asset ID bytes mismatch');
+  record('verified by ID', {id: item.id, name: item.name});
+}
+
 // Anonymous stable-name downloads, including the canonical URL while absent.
 async function download(name, expected) {
   const url = `${origin}/${repo}/releases/download/${tag}/${name}`;
@@ -138,10 +156,12 @@ async function download(name, expected) {
   const verified = expected ? bytes?.equals(expected.bytes) === true : response.status === 404;
   record('public download', {name, id: expected?.id, status: response.status, verified,
     sha256: bytes && createHash('sha256').update(bytes).digest('hex')});
-  // A stale former temporary URL is a negative result, not a reason to
-  // suppress the other strategy once its canonical input has been verified.
-  if (!verified && !expected && name !== canonical) process.exitCode = 1;
-  else check(verified, 'unexpected public bytes or availability');
+  if (!verified) {
+    // Preserve the failed public-URL gate. Only the ID-verified lab may
+    // continue to collect the remaining independent observations.
+    check(!local && [200, 404].includes(response.status), 'unexpected public bytes or availability');
+    process.exitCode = 1;
+  }
 }
 
 async function snapshot(label, ...expected) {
@@ -149,7 +169,10 @@ async function snapshot(label, ...expected) {
   const rows = await request(assets());
   record('inventory', {assets: rows.map(a => ({name: names.includes(a.name) ? a.name : 'unexpected', id: validId(a.id) ? a.id : null}))});
   check(rows.length === expected.length && expected.every(e => rows.some(a => a.id === e.id && a.name === e.name && a.size === e.bytes.length)), 'inventory mismatch');
-  for (const item of expected) await download(item.name, item);
+  for (const item of expected) {
+    if (!local) await verifyId(item);
+    await download(item.name, item);
+  }
   if (!expected.some(e => e.name === canonical)) await download(canonical);
   return rows;
 }
