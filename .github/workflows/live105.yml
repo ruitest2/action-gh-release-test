@@ -1,5 +1,5 @@
 name: Live 105-asset comparison
-run-name: live105-${{ inputs.pair }}-${{ inputs.action_ref }}
+run-name: ${{ inputs.single_wave && 'live12' || 'live105' }}-${{ inputs.pair }}-${{ inputs.action_ref }}
 on:
   workflow_dispatch:
     inputs:
@@ -13,6 +13,10 @@ on:
           - 76df9a0d4636bcedaa4271df5a97749b18adabf5
           - b98ebead2a30fbc378a4972d25146e1605fbbc3b
         required: true
+      single_wave:
+        description: Separate 12-asset diagnostic only, not a 105-asset gate sample
+        type: boolean
+        default: false
       pair:
         type: choice
         options: ['1', '2', '3', '4', '5']
@@ -31,7 +35,8 @@ jobs:
       actions: read
     env:
       ACTION_REF: ${{ inputs.action_ref }}
-      TAG_NAME: perf105-${{ github.run_id }}-${{ github.run_attempt }}
+      SINGLE_WAVE: ${{ inputs.single_wave }}
+      TAG_NAME: ${{ inputs.single_wave && 'perf12' || 'perf105' }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -47,12 +52,16 @@ jobs:
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         with:
           script: |
-            const {data} = await github.rest.actions.listWorkflowRuns({...context.repo, workflow_id:'live105.yml', per_page: 10});
-            if (data.workflow_runs.some(run => run.id !== context.runId && Date.now() - Date.parse(run.updated_at) < 3600000)) {
-              throw new Error('Keep a full hour between live105 samples');
+            const {data} = await github.rest.actions.listWorkflowRuns({...context.repo, workflow_id:'live105.yml', per_page: 100});
+            for (const run of data.workflow_runs) {
+              if (run.id === context.runId) continue;
+              const bothSmall = process.env.SINGLE_WAVE === 'true' && run.display_title.startsWith('live12-');
+              if (Date.now() - Date.parse(run.updated_at) < (bothSmall ? 180000 : 3600000)) {
+                throw new Error('Respect the rolling live measurement cooldown');
+              }
             }
             await require('./scripts/live105.cjs').reserve(github, context);
-      - name: Create and verify all 105 assets
+      - name: Create and verify every asset
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         env:
           INPUT_TOKEN: ${{ github.token }}
@@ -60,7 +69,7 @@ jobs:
           script: await require('./scripts/live105.cjs').measure('create', github, context)
       - name: Separate write windows
         run: sleep 61
-      - name: Replace and verify all 105 assets
+      - name: Replace and verify every asset
         id: replace
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         env:

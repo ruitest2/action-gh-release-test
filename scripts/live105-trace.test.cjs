@@ -1,6 +1,21 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {pace} = require('./live105-trace.cjs');
+const {failureSummary} = require('./live105.cjs');
+const fs = require('node:fs');
+const {join} = require('node:path');
+const {tmpdir} = require('node:os');
+
+test('failed runs report only aggregate counts, never arbitrary trace data', t => {
+  const root = fs.mkdtempSync(join(tmpdir(),'failure-summary-'));
+  t.after(() => fs.rmSync(root, {recursive:true,force:true}));
+  const file = join(root,'trace');
+  assert.deepEqual(failureSummary(file), {traceAvailable:false});
+  fs.writeFileSync(file, JSON.stringify({requests:42, pending:'private', url:'private',
+    responses:{'upload:502':1, 'other:transport':2,'delete:403':'private','private':51}}));
+  assert.deepEqual(failureSummary(file), {traceAvailable:true, requests:42,
+    responses:{'upload:502':1, 'other:transport':2}});
+});
 
 test('quota waits exclude active work and queued mutations are never replayed', () => {
   let clock = 0, wake;

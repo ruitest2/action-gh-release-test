@@ -25,7 +25,8 @@ def plan():
             yield pair, sha
 
 
-def collect(run_id, pair, sha, harness):
+def collect(run_id, pair, sha, harness, count=105):
+    require(count in (12, 105), 'unsupported profile')
     require(re.fullmatch('[1-9][0-9]*', run_id), 'invalid dispatch receipt')
     run = q.get_run(run_id)
     if run['status'] != 'completed':
@@ -36,31 +37,36 @@ def collect(run_id, pair, sha, harness):
     # completed receipt in full before accepting evidence or starting another job.
     require(run['head_sha'] == harness and run['head_branch'] == 'main' and run['run_attempt'] == 1
             and run['path'] == '.github/workflows/live105.yml' and run['event'] == 'workflow_dispatch'
-            and run['display_title'] == f'live105-{pair}-{sha}' and str(run['id']) == run_id,
+            and run['display_title'] == f'live{count}-{pair}-{sha}' and str(run['id']) == run_id,
             'unexpected run identity')
     require(run['conclusion'] == 'success', 'failed run; inspect original receipt')
     job, = q.api(f'{ROOT}/actions/runs/{run_id}/attempts/1/jobs')['jobs']
     require(job['conclusion'] == 'success' and job['head_sha'] == harness
             and all(step['conclusion'] == 'success' for step in job['steps']), 'incomplete job')
     log = q.gh('api', '--allow-escape-sequences', f"{ROOT}/actions/jobs/{job['id']}/logs")
-    payload, = re.findall(r' LIVE105 (\{[^\r\n]+\})\s*$', log, re.M)
+    payload, = re.findall(f' LIVE{count} ' + r'(\{[^\r\n]+\})\s*$', log, re.M)
     sample = json.loads(payload)
     require(sample['runId'] == int(run_id) and sample['pair'] == pair and sample['sha'] == sha
             and sample['cleanup'] is True and 'Verified release and tag absence' in log, 'invalid receipt')
-    tag = f'perf105-{run_id}-1'
+    require(all(sample[phase]['verified'] == count for phase in ('create','replace')), 'wrong fixture size')
+    tag = f'perf{count}-{run_id}-1'
     tags = q.gh('api', '--paginate', f'{ROOT}/releases?per_page=100', '--jq', '.[].tag_name').splitlines()
     require(tag not in tags and not q.api(f'{ROOT}/git/matching-refs/tags/{tag}'), 'fixture still present')
     return sample, datetime.fromisoformat(run['updated_at'].replace('Z', '+00:00')).timestamp()
 
 
-def execute(directory, resume=False):
+def execute(directory, resume=False, single_wave=False):
+    profile = (12,) if single_wave else ()
     harness = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
     ledger = directory / 'samples.jsonl'
     if resume:
         require((directory / 'harness').read_text().strip() == harness, 'harness changed')
+        require((directory / 'single-wave').exists() == single_wave, 'profile changed')
     else:
         directory.mkdir()
         (directory / 'harness').write_text(harness + '\n')
+        if single_wave:
+            (directory / 'single-wave').touch(exist_ok=False)
     previous = ledger.read_text().splitlines() if ledger.exists() else []
     for i, (pair, sha) in enumerate(plan()):
         path = directory / str(i + 1)
@@ -68,7 +74,7 @@ def execute(directory, resume=False):
         if receipt.exists():
             require(intent.read_text().strip() == f'{pair} {sha}', 'wrong intent')
             run_id = receipt.read_text().strip()
-            sample, completed = collect(run_id, pair, sha, harness)
+            sample, completed = collect(run_id, pair, sha, harness, *profile)
             if i < len(previous):
                 require(sample == json.loads(previous[i]), 'sample changed')
             else:
@@ -78,8 +84,9 @@ def execute(directory, resume=False):
             continue
         require(i >= len(previous) and not intent.exists(), 'missing receipt; never repeat ambiguous dispatch')
         if i:
-            # One full hour after completion, not after dispatch. No hosted runner sits idle.
-            time.sleep(max(0, completed + 3660 - time.time()))
+            # A full hour for bulk runs. Only separate 12-file diagnostics
+            # use the smaller testbed lane's three-minute minimum.
+            time.sleep(max(0, completed + (190 if single_wave else 3660) - time.time()))
         require(q.api(f'{ROOT}/git/ref/heads/main')['object']['sha'] == harness, 'testbed main moved')
         require(q.api(f'repos/{q.UPSTREAM}/commits/master')['sha'] == CANDIDATE, 'frozen upstream changed')
         require(q.api(f'{ROOT}/immutable-releases')['enabled'] is False, 'immutable testbed')
@@ -87,9 +94,12 @@ def execute(directory, resume=False):
             require(not q.api(f'{ROOT}/actions/runs?status={status}&per_page=1')['workflow_runs'], 'testbed busy')
         with intent.open('x') as out:
             print(pair, sha, file=out)
-        run_id = q.dispatch(sha, 'live105', {'pair': str(pair), 'action_repository': q.UPSTREAM})
+        inputs = {'pair': str(pair), 'action_repository': q.UPSTREAM}
+        if single_wave:
+            inputs['single_wave'] = 'true'
+        run_id = q.dispatch(sha, 'live105', inputs)
         receipt.write_text(run_id + '\n')
-        sample, completed = collect(run_id, pair, sha, harness)
+        sample, completed = collect(run_id, pair, sha, harness, *profile)
         with ledger.open('a') as out:
             print(json.dumps(sample), file=out)
         print('verified', pair, sha, run_id, flush=True)
@@ -100,9 +110,10 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--execute', type=Path, metavar='NEW_DIRECTORY')
     mode.add_argument('--resume', type=Path, metavar='EXISTING_DIRECTORY')
+    parser.add_argument('--single-wave', action='store_true', help='independent 12-file diagnostic, never a bulk score')
     args = parser.parse_args()
     if args.execute or args.resume:
-        execute(args.execute or args.resume, bool(args.resume))
+        execute(args.execute or args.resume, bool(args.resume), args.single_wave)
     else:
         for entry in plan():
             print(*entry)

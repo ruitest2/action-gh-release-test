@@ -55,6 +55,13 @@ function pace(dispatch, now = () => performance.now(), delay = setTimeout) {
 
 function monitor() {
   const latencies = {upload: [], delete: [], other: []};
+  const responses = {};
+  function count(request, status) {
+    const kind = request.method === 'DELETE' ? 'delete' :
+      request.method === 'POST' && /\/releases\/\d+\/assets\?/.test(request.path) ? 'upload' : 'other';
+    const key = `${kind}:${status}`;
+    responses[key] = (responses[key] ?? 0) + 1;
+  }
   const active = new Map();
   let peakActive = 0, opened = 0, openAtExit = 0, peakOpenFiles = 0, first24Ms;
   let gate, failures = 0;
@@ -82,6 +89,7 @@ function monitor() {
     peakActive = Math.max(peakActive, active.size);
   });
   subscribe('undici:request:headers', ({request, response}) => {
+    count(request, response.statusCode);
     const elapsed = performance.now() - active.get(request);
     const upload = request.method === 'POST' && /\/releases\/\d+\/assets\?/.test(request.path);
     const kind = upload && response.statusCode === 201 ? 'upload' : request.method === 'DELETE' ? 'delete' : 'other';
@@ -92,12 +100,13 @@ function monitor() {
     gate.finish(response.statusCode);
   });
   subscribe('undici:request:error', ({request}) => {
+    count(request, 'transport');
     failures++;
     if (active.delete(request)) gate.finish(0);
   });
   process.once('exit', () => {
     const usage = process.resourceUsage();
-    writeFileSync(process.env.LIVE105_TRACE, JSON.stringify({latencies, opened, peakOpenFiles, openAtExit,
+    writeFileSync(process.env.LIVE105_TRACE, JSON.stringify({latencies, responses, opened, peakOpenFiles, openAtExit,
       first24Ms, peakActive, failures, peakRssKiB: usage.maxRSS, cpuMs: (usage.userCPUTime + usage.systemCPUTime) / 1000,
       requests: Object.values(latencies).flat().length, ...gate?.stats}), {flag:'wx'});
   });

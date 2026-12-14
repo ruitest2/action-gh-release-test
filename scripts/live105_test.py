@@ -7,6 +7,31 @@ import live105
 
 
 class LiveReceipt(TestCase):
+    def test_single_wave_collects_only_its_own_run_profile(self):
+        with TemporaryDirectory() as tmp, patch.object(live105.subprocess, 'check_output', return_value='base'), \
+                patch.object(live105, 'plan', return_value=[(1, live105.STABLE)]), \
+                patch.object(live105.q, 'dispatch', return_value='1234') as dispatch, \
+                patch.object(live105.q, 'api', side_effect=[{'object': {'sha': 'base'}},
+                    {'sha': live105.CANDIDATE}, {'enabled': False}] + [{'workflow_runs': []}] * 5), \
+                patch.object(live105, 'collect', return_value=({'runId': 1234}, 1)) as collect:
+            root = Path(tmp) / 'diagnostic'
+            live105.execute(root, single_wave=True)
+            self.assertEqual(dispatch.call_args.args[2]['single_wave'], 'true')
+            collect.assert_called_once_with('1234', 1, live105.STABLE, 'base', 12)
+            self.assertTrue((root / 'single-wave').is_file())
+
+    def test_small_diagnostic_never_resumes_the_bulk_ledger(self):
+        with TemporaryDirectory() as tmp, patch.object(live105.subprocess, 'check_output', return_value='base'), \
+                patch.object(live105.q, 'dispatch') as dispatch:
+            root = Path(tmp)
+            (root / 'harness').write_text('base')
+            with self.assertRaisesRegex(RuntimeError, 'profile changed'):
+                live105.execute(root, True, True)
+            (root / 'single-wave').touch()
+            with self.assertRaisesRegex(RuntimeError, 'profile changed'):
+                live105.execute(root, True)
+            dispatch.assert_not_called()
+
     def test_only_a_complete_original_receipt_can_advance_the_plan(self):
         with TemporaryDirectory() as tmp, patch.object(live105.subprocess, 'check_output', return_value='base'), \
                 patch.object(live105, 'plan', return_value=[(1, live105.STABLE)]), \
