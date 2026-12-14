@@ -440,7 +440,9 @@ async function partial(fault) {
     changes.push(`upload-${name}:201`);
     uploaded.push(asset);
   }
-  assert.deepEqual(retry.trace, [...draftDiscovery, ...changes, 'publish:200', 'list:200']);
+  const beforePublish = manifest.includes('checked before publishing a draft');
+  assert.deepEqual(retry.trace, [...draftDiscovery, ...changes,
+    ...(beforePublish ? ['list:200', 'publish:200'] : ['publish:200', 'list:200'])]);
   const outputs = retry.succeeded(rel);
   assert.deepEqual(outputs.sort((a, b) => a.id - b.id), uploaded.sort((a, b) => a.id - b.id));
 }
