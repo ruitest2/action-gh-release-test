@@ -6,10 +6,10 @@ const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { pinned, counts, summarize } = require('./compare-resources.mjs');
 
-function fixture(repeats = 5) {
+function fixture(repeats = 5, reference = pinned.reference, cap = 96) {
   const builds = {
     stable: { sha: pinned.stable, bundleSha256: '1'.repeat(64) },
-    reference: { sha: pinned.reference, bundleSha256: '2'.repeat(64) },
+    reference: { sha: reference, bundleSha256: '2'.repeat(64) },
     candidate: { sha: 'c'.repeat(40), bundleSha256: '3'.repeat(64) },
   };
   function suite(role, limit) {
@@ -29,7 +29,7 @@ function fixture(repeats = 5) {
   }
   const manifest = { builds, repeats, limit: 96 };
   const rounds = Array.from({ length: repeats }, () => ({
-    stable: suite('stable', null), reference: suite('reference', 8), candidate: suite('candidate', 96),
+    stable: suite('stable', null), reference: suite('reference', cap), candidate: suite('candidate', 96),
   }));
   const row = (i, role = 'candidate', name = 'small') => rounds[i][role].find(r => r.scenario === name);
   const score = () => summarize(manifest, rounds);
@@ -37,6 +37,14 @@ function fixture(repeats = 5) {
 }
 
 const workload = (result, name = 'small') => result.workloads.find(r => r.scenario === name);
+
+test('replay binds the reference cap to the exact historical or frozen SHA', () => {
+  const old = '29f7d8d3776b6e2cd9f5e2807e6e230f893b6f62';
+  assert.equal(fixture(5, old, 8).score().ok, true);
+  assert.throws(fixture(5, old, 96).score, /wrong cap/);
+  assert.throws(fixture(5, pinned.reference, 8).score, /wrong cap/);
+  assert.throws(fixture(5, 'a'.repeat(40)).score, /wrong reference SHA/);
+});
 
 test('paired ratios catch a regression hidden by equal medians, even with the 10% noise ceiling', () => {
   const { row, score } = fixture();

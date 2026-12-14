@@ -37,6 +37,16 @@ def replay(raw):
 
 
 class Live105(unittest.TestCase):
+    def test_replay_requires_one_exact_build_across_all_pairs(self):
+        rows = samples()
+        rows[1].update(live.HISTORICAL)
+        with self.assertRaisesRegex(ValueError, 'wrong sample'):
+            live.score(rows)
+        for row in rows:
+            if row['role'] == 'candidate':
+                row.update(live.HISTORICAL)
+        self.assertEqual(live.score(rows)['builds']['candidate'], live.HISTORICAL)
+
     def test_first_batch_is_diagnostic_and_latencies_pool_only_like_requests(self):
         result = live.score(samples())
         self.assertTrue(result['passed'])

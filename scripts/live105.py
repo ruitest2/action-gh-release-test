@@ -11,7 +11,7 @@ import qualify as q
 
 ROOT = f'repos/{q.REPO}'
 STABLE = '76df9a0d4636bcedaa4271df5a97749b18adabf5'
-CANDIDATE = 'aa29aa0c8101f78575350c106ba845ed032368cc'
+CANDIDATE = 'b98ebead2a30fbc378a4972d25146e1605fbbc3b'
 
 
 def require(condition, message):

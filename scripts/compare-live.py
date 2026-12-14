@@ -15,7 +15,7 @@ import time
 import qualify as q
 
 STABLE = '76df9a0d4636bcedaa4271df5a97749b18adabf5'
-REFERENCE = '29f7d8d3776b6e2cd9f5e2807e6e230f893b6f62'
+REFERENCE = 'bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3'
 ROOT = f'repos/{q.REPO}'
 BULK, ORDER, GITEA = 'repro-many-files', 'repro-preserve-order', 'repro-gitea-overwrite'
 # Job, timed step, then required assertions and cleanup. Gitea times the entire lifecycle.

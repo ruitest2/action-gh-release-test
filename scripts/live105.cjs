@@ -8,7 +8,7 @@ const {verify} = require('./live-fixture.cjs');
 
 const revisions = {
   stable: ['76df9a0d4636bcedaa4271df5a97749b18adabf5', 'e83ecc7d564bff536a2fd9f7fe971838ec453f3c5732f25344b013b2c5807eba'],
-  candidate: ['aa29aa0c8101f78575350c106ba845ed032368cc', 'cedfe7bf540916fdcabb823cdf757dc8b4eef3e343f03d6e5bda7d16f277699a'],
+  candidate: ['b98ebead2a30fbc378a4972d25146e1605fbbc3b', '7d835dc71b530e3f4b027b86ac086ec9ed68ee9e711d1c97138fe929e13bf369'],
 };
 const bundle = resolve('action-under-test/dist/index.js');
 const file = name => join(process.env.RUNNER_TEMP, `live105-${name}`);

@@ -9,9 +9,12 @@ import sys
 BUILDS = {
     'stable': dict(sha='76df9a0d4636bcedaa4271df5a97749b18adabf5',
                    bundleSha256='e83ecc7d564bff536a2fd9f7fe971838ec453f3c5732f25344b013b2c5807eba'),
-    'candidate': dict(sha='aa29aa0c8101f78575350c106ba845ed032368cc',
-                      bundleSha256='cedfe7bf540916fdcabb823cdf757dc8b4eef3e343f03d6e5bda7d16f277699a'),
+    'candidate': dict(sha='b98ebead2a30fbc378a4972d25146e1605fbbc3b',
+                      bundleSha256='7d835dc71b530e3f4b027b86ac086ec9ed68ee9e711d1c97138fe929e13bf369'),
 }
+# Offline replay only. A single ledger must use a single pinned pair.
+HISTORICAL = dict(sha='aa29aa0c8101f78575350c106ba845ed032368cc',
+                  bundleSha256='cedfe7bf540916fdcabb823cdf757dc8b4eef3e343f03d6e5bda7d16f277699a')
 PHASES = ('create', 'replace')
 RESOURCES = ('peakRssKiB', 'peakOpenFiles', 'openAtExit', 'peakActive', 'requests')
 KINDS = ('upload', 'delete', 'other')
@@ -104,13 +107,14 @@ def score_phase(rows, phase):
 def score(rows):
     if len(rows) != 10:
         raise ValueError('expected five complete pairs')
+    builds = dict(BUILDS, candidate=HISTORICAL) if rows[1]['sha'] == HISTORICAL['sha'] else BUILDS
     runs, run_ids, releases = [], set(), set()
     for i, row in enumerate(rows):
         pair = 1 + i // 2
         order = ('stable', 'candidate') if pair % 2 else ('candidate', 'stable')
         role = order[i % 2]
         if (type(row['pair']) is not int or row['pair'] != pair or row['role'] != role or row['cleanup'] is not True
-                or any(row[k] != v for k, v in BUILDS[role].items()) or type(row['runId']) is not int
+                or any(row[k] != v for k, v in builds[role].items()) or type(row['runId']) is not int
                 or row['runId'] <= 0 or row['runId'] in run_ids):
             raise ValueError('wrong sample order, identity or cleanup')
         run_ids.add(row['runId'])
@@ -125,7 +129,7 @@ def score(rows):
         releases.add(release)
         runs.append(dict(pair=pair, role=role, runId=row['runId'], releaseId=release))
     phases = {phase: score_phase(rows, phase) for phase in PHASES}
-    return dict(passed=all(p['passed'] for p in phases.values()), builds=BUILDS, runs=runs, **phases)
+    return dict(passed=all(p['passed'] for p in phases.values()), builds=builds, runs=runs, **phases)
 
 
 def main(args):
