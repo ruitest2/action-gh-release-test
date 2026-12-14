@@ -1,5 +1,60 @@
 # v3.1.0 pre-release qualification
 
+## Replacement safety policy — December 14, 2026
+
+**Historical NO-GO.** “Current” below refers to the frozen study baseline at `bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3`. The prior “eight originals” wording below describes a goal, not a proven invariant. The code limits simultaneous replacement jobs. It is not transactional. No gate waiver, approval to expand exposure, hosted experiment, upstream change or release is implied.
+
+[Offline procedure](../TESTS.md#replacement-safety-frontier-offline-only) · [All timing cells](action-gh-release-3.1.0-frontier.csv) · [Individual observations](action-gh-release-3.1.0-policy-observations.csv)
+
+### What eight actually bounds
+
+- [Admission](https://github.com/softprops/action-gh-release/blob/bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3/src/upload-queue.ts#L58-L126) covers a job, not a unique remote ID. A normal 105-file overwrite destroys 105 previous IDs even on success; that is not 105 missing files. After a truthful successful receipt a permit can be reused. A pending request is not a committed deletion. SIGKILL cannot roll back an accepted mutation.
+- **Single-publisher identity failure.** Ambiguous asset matches caused unintended deletions on both pinned bundles. Eight failed jobs left 16 names absent; 24 successful replacements also lost 24 unrelated names. The local ambiguity guard preserved the originals. Admission is not a bound on distinct IDs removed.
+- **Provider fault, not an observed hosted incident.** When the provider committed incorrect bytes and omitted receipt digests, the final listing correctly failed SHA-256 reconciliation. All 24 names were present but all 24 contents were wrong. The draft had already been published: [finalization precedes listing](https://github.com/softprops/action-gh-release/blob/bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3/src/run.ts#L67-L99). Treat verifiable contradictions before publication as a separate safety gate; absent evidence is not proof of correctness. A provider may also change after a check.
+- **Restart risk.** Three kills after eight committed DELETEs per invocation, rotating intact files first, left 8, 16, then 24 gaps on the current bundle. Recovery briefly reached 32, then restored all 105 requested payloads, not the old versions or IDs. Independent prefetch repaired earlier holes concurrently in this run (8/8/8 remaining); that depends on ordering and is not a guarantee.
+- **Detection latency.** In a delayed-429 control the current bundle started 42 new DELETEs after negative headers, zero after body completion. Drain from headers took 161 ms (165 ms in the incomplete ledger), including the injected 140 ms delay. Closing admission at headers started zero additional DELETEs, drained in 141 ms and still lost one requested name. Existing mutations still settle. Header detection is a diagnostic prototype, not a portable retry policy or a substitute for operation-specific errors.
+
+### Measured tradeoff
+
+Five rotating paired runs per cell, Node 24.18.0, macOS arm64. Small published workload: 105 changed 96/2,048-byte assets, 45 ms per mutation, 213 HTTP requests in this fixture. Spawn through process close, excluding verification. RSS is peak child RSS; FD samples are separate 35 ms diagnostics. Width is an admission limit, not a file-open limit. The last column counts actual absent names after a synchronized interruption, not just in-flight requests.
+
+| Direct policy | ms median ± MAD | Peak RSS MiB | Sampled FDs | Missing at kill |
+|---|---:|---:|---:|---:|
+| v3.0.6 | 276 ± 4 | 133.5 | — | 105 |
+| Current | 1524 ± 9 | 119.2 | 39 | 8 |
+| 4 | 2794 ± 27 | 119.5 | 26 | 4 |
+| 8 | 1527 ± 11 | 120.5 | 38 | 8 |
+| 12 | 1030 ± 9 | 119.7 | 43 | 12 |
+| 16 | 843 ± 12 | 118.8 | 50 | 16 |
+| 20 | 730 ± 4 | 119.8 | 60 | 20 |
+| 24 | 642 ± 4 | 122.4 | 62 | 24 |
+| 32 | 547 ± 3 | 122.9 | 76 | 32 |
+| 64 | 344 ± 2 | 122.2 | 111 | 64 |
+
+The fastest fixed limit was **24.17% slower paired**, allowance **2.91%**. Keep the high baseline outlier. Up to eight source handles, 96 requests, 96 × 16 KiB small snapshots (not a total RSS bound) and eight streams in the pilot. Under `ulimit -n 64` with a 64 MiB JS heap, effective HTTP concurrency stayed ≤8, sampled process FDs ≤39. Ordered replacement stayed serial. Streamed controls were 12 × 1 MiB; the earlier large-asset study remains separate.
+
+- Early stop at eight took 1519 ms; completion-first cohorts 1580 ms; adaptive 4→8 took 1532 ms. On adding 75 ms after the first 12 uploads, the adaptive policy repeatedly halved its limit against a stale minimum, taking 5693 ms vs 1003 ms current. Reject this controller.
+- State-aware 8 published / 32 draft took 1534 / 525 ms. The draft interruption lost 32 originals vs eight. Less visibility does not make drafts disposable. `immutable:true` refused asset mutation after one discovery request vs eight rejected DELETEs on current. Do not infer mutability from absence, or block metadata-only edits.
+- For 12, 320 and 120 half-new assets, stable/current/32-slot medians were 162/182/161, 303/1226/433 and 206/337/203 ms. Timing wins on small or mixed workloads cost 12 or 32 exposed originals; no offset against other failures.
+- `replacement_concurrency` (integer 1–64, default 8) and `skip_unchanged_files` (default false) are **lab proposals only**. At 0/25/50/75/100% unchanged, 100 files, 10 ms mutations, reuse at eight took 469/386/312/231/145 ms and 202/152/102/52/2 calls. Ordinary overwrite took 483/478/481/485/483 ms. Reuse requires a unique exact uploaded name, valid ID, matching size and authoritative SHA-256 with final recheck. Reused entries retain ID, creation time, label and metadata and appear in outputs. `overwrite_files:false` still excludes skipped entries. Missing digest falls back to replacement. A changed stream may need a second local read. Equality does not establish authorship. This is a different ID contract, not a fix for changed files.
+
+### Gate review and decision
+
+The archived five live pairs compared v3.0.6 with `aa29aa0`; `bd0aa6c` changes maintenance docs only. Replaying the original scorer reproduced the failed report byte for byte. All wall deltas were +10.42–12.80 s (median +12.17 s, limit +1 s). Active medians 5.590→17.722 s give 3.17×; median of paired ratios **3.272×** vs limit **1.068×**. Removing exactly 183 s instead still gives 3.190×. The 64-write waves pause on headers, not completed bodies; subtracting pauses does not restore socket reuse or ordering. Both used 214 requests. Median per-run median DELETE/POST latencies fell from 570/927 to 396/691 ms. Lost overlap, not added requests, explains the dominant cost. Do not project local wall times onto GitHub.
+
+- **A:** Keep eight and hold. No new maintenance; identity and pre-publication integrity need separate remediation.
+- **B:** Reject widening or state-aware scheduling. Even 64 misses the published gate; header-aware stopping is promising for safety only.
+- **C:** Do not ship either input now. Reuse merits independent consideration for repeat publishers, not as an exemption. A concurrency input permanently expands support and loss exposure.
+- **D:** Only a prospective, separately authorized replacement budget could accept slower direct publishing under today's provider contract. No proposed threshold applies retroactively. Maintain all other gates, including safety, independent cold Gitea acceptance and exact-SHA qualification.
+
+[GitHub](https://docs.github.com/en/rest/releases/assets), [GHES 3.20](https://docs.github.com/en/enterprise-server@3.20/rest/releases/assets), [Gitea 1.24.7](https://github.com/go-gitea/gitea/blob/v1.24.7/templates/swagger/v1_json.tmpl#L14397-L15034) and [1.26.4](https://github.com/go-gitea/gitea/blob/v1.26.4/templates/swagger/v1_json.tmpl#L15518-L16158) document no atomic replace, conditional swap, batch asset commit, server-side promotion or durable mutation lookup. [GET validators do not imply conditional writes](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests). **Provider request, not filed:** stage bytes privately, atomically commit against expected old IDs/digests or absence, enforce immutability, retain old downloads on failure, and return a queryable idempotency receipt with final IDs and SHA-256.
+
+### Evidence limits
+
+490 timed trials, 165 fault/control records (including 52 successful explicit repairs), 26 descriptor/restart records, nine identity cases and 27 smoke observations. A 503 wave left as many missing names as SIGKILL at every fixed width. The old lab smoke also passed 25 cases. These are local measurements; because no runtime design qualified, no additional hosted, Gitea, GHES, or release-matrix run was initiated.
+
+The first scorer assertions incorrectly charged inherited gaps against one attempt, treated −1 as a valid exposure ceiling, then assumed prefetched repairs could not overlap later kills. Corrected against observed state, not by changing thresholds. Two host storage errors interrupted the last rotation at 453 and 466 completed samples; no completed observation was discarded. Resumed from the verified prefix on a disposable RAM volume. Only the last four latency-step observations and final rotation of reuse used that volume. The first four rotations independently show the same tradeoffs. All five primary published, draft, mixed, small and 320-file rotations finished before either interruption. The initial fault ledger (`initial-incomplete-safety`, 164 records) lacks the first fixed-width 4 reject-wave attempt. Keep it for provenance only. All reported fault results use the complete separate synchronous-write rerun (`safety`, 165 records), not a splice or pooled sample. The timing study was not rerun. No production benchmark, tag, release, or remote fixture was mutated.
+
 ## Bulk replacement feasibility — December 14, 2026
 
 **NO-GO.** No experimental implementation meets the existing timing, request, integrity, availability and exposure requirements together. Keep the eight-original safety bound. The decision is whether to continue the hold under the v3.0.6 replacement target, or explicitly authorize a separate replacement-only performance budget for the safer algorithm. No threshold, action implementation or upstream release tag changed. The cold Gitea exception below remains independent.

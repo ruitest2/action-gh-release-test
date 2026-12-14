@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {once} from 'node:events';
 import {createReadStream, createWriteStream} from 'node:fs';
+import {writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {join} from 'node:path';
 import {pipeline} from 'node:stream/promises';
@@ -20,7 +21,10 @@ export async function provider(dir, inputs, spec) {
   const records = new Map(), names = new Map(), seeds = new Map();
   const missing = new Set(), exposed = new Set(), gone = new Set();
   const violations = [], operations = [];
-  let next = 10000, origin, exists = spec.kind !== 'create', draft = Boolean(spec.fault);
+  let next = 10000, origin, exists = spec.kind !== 'create', draft = spec.draft ?? Boolean(spec.fault);
+  const pending = new Set(), absentSince = new Map(), corrupt = new Set();
+  let stop = Promise.withResolvers();
+  let scenario = spec.stress;
   let child, fault, serial = 0, checking = false, active = 0;
   let metrics;
   function reset() {
@@ -29,6 +33,7 @@ export async function provider(dir, inputs, spec) {
     checking = false;
     fault = spec.fault;
     operations.length = 0;
+    if (spec.frontier) Object.assign(metrics, {deleted:0, longestGapMs:0, refused:0, inheritedGone:gone.size});
   }
   function insert(name, file, sha, size, original = name) {
     assert(!names.has(name));
@@ -45,8 +50,10 @@ export async function provider(dir, inputs, spec) {
   }
   const originalIds = new Map(seeds);
   const info = r => ({id:r.id, name:r.name, size:r.size, state:'uploaded',
+    ...(spec.frontier ? {label:originalIds.get(r.name)===r.id ? 'seed label' : null, created_at:originalIds.get(r.name)===r.id?'old':'new'} : {}),
     digest:spec.noDigest ? null : r.sha, browser_download_url:`${origin}/download/${r.id}`});
   const release = () => ({id:71, name:tag, tag_name:tag, draft, prerelease:false, body:'', target_commitish:'main',
+    ...(spec.immutableFlag ? {immutable:true} : {}),
     upload_url:`${origin}${assets}{?name,label}`, html_url:origin + '/release', assets:[...records.values()].map(info)});
   const replaced = name => names.has(name) && names.get(name).id !== seeds.get(name) && names.get(name).sha === inputs.get(name).sha;
   let temps = 0;
@@ -57,6 +64,13 @@ export async function provider(dir, inputs, spec) {
       return;
     }
     if (names.has(name)) missing.delete(name); else missing.add(name);
+    if (spec.frontier) {
+      if (!names.has(name)) absentSince.set(name,performance.now());
+      else if (absentSince.has(name)) {
+        metrics.longestGapMs = Math.max(metrics.longestGapMs,performance.now()-absentSince.get(name));
+        absentSince.delete(name);
+      }
+    }
     if (replaced(name)) { exposed.delete(name); gone.delete(name); }
     else if (!records.has(seeds.get(name))) gone.add(name);
     metrics.peakMissing = Math.max(metrics.peakMissing, missing.size);
@@ -92,7 +106,8 @@ export async function provider(dir, inputs, spec) {
     if (path === releasePath && method === 'GET') return reply(200,release());
     if (path === releasePath && method === 'PATCH') {
       assert.equal(body().draft,false);
-      assert(draft && !metrics.fired && !temps && [...inputs].every(([name,item]) => names.get(name)?.sha === item.sha), 'premature publication');
+      assert(draft && !metrics.fired && !temps &&
+        (scenario === 'late-digest' || [...inputs].every(([name,item]) => names.get(name)?.sha === item.sha)), 'premature publication');
       metrics.publications++;
       draft = false;
       return reply(200,release());
@@ -143,6 +158,29 @@ export async function provider(dir, inputs, spec) {
     const inject = !metrics.fired && fault?.op === op;
     if (inject) metrics.fired = true;
     if (spec.ms) await delay(spec.ms);
+    if (spec.frontier) {
+      if (spec.immutableFlag) return reply(422,{message:'immutable release'});
+      if (op === 'upload' && scenario === 'reject-wave') {
+        await delay(130);
+        metrics.refused++;
+        return reply(503,{message:'rejected cohort'});
+      }
+      if (op === 'upload' && scenario === 'delayed-429' && !metrics.refused) {
+        metrics.refused++;
+        res.writeHead(429,{'content-type':'application/json','retry-after':'120'});
+        res.flushHeaders();
+        await delay(140);
+        return res.end(JSON.stringify({message:'throttled fixture'}));
+      }
+      if (op === 'upload' && scenario === 'slowdown' && metrics.operations.upload > 12) await delay(75);
+      if (op === 'upload' && scenario === 'late-digest') {
+        // Simulate incorrect durable storage not exposed in the first receipt.
+        const wrong = Buffer.alloc(size, 189);
+        await writeFile(file,wrong);
+        sha = 'sha256:' + createHash('sha256').update(wrong).digest('hex');
+        corrupt.add(original);
+      }
+    }
     if (inject && Number.isInteger(fault.status)) {
       if (op === 'delete') exposed.delete(original);
       return reply(fault.status, {message:spec.immutable ? 'immutable release' : 'fixture refusal'}, fault.status === 429 ? {'retry-after':'120'} : {});
@@ -151,6 +189,7 @@ export async function provider(dir, inputs, spec) {
     if (inject && fault.status === 'collision') return reply(422,{message:'fixture name occupied'});
     if (method === 'DELETE') {
       records.delete(item.id); names.delete(item.name);
+      if (spec.frontier) metrics.deleted++;
       if (temporary(item.name)) temps--;
     } else if (method === 'PATCH') {
       assert(!names.has(name));
@@ -165,24 +204,40 @@ export async function provider(dir, inputs, spec) {
       if (temporary(name)) temps++;
     }
     observe(original);
+    if (scenario === 'kill-wave' && op === 'delete') {
+      if (metrics.deleted === spec.width) {
+        metrics.killedByProvider = child.kill('SIGKILL');
+        stop.resolve();
+      }
+      await stop.promise;
+      return req.socket.destroy();
+    }
     if (inject && fault.status === 'cancel') { child.kill('SIGKILL'); return req.socket.destroy(); }
     if (inject && fault.status === 'lost') return req.socket.destroy();
     if (method === 'DELETE') return reply(204);
     const receipt = info(item);
+    if (scenario === 'late-digest' && op === 'upload') receipt.digest = null;
     if (inject && fault.status === 'digest') receipt.digest = 'sha256:' + '0'.repeat(64);
     if (inject && fault.status === 'identity') receipt.id++;
     return reply(method === 'POST' ? 201 : 200,receipt);
   }
-  const server = createServer((req,res) => serve(req,res).catch(error => {
-    violations.push(error); res.destroy();
-  }));
+  const server = createServer((req,res) => {
+    const handler = serve(req,res).catch(error => {
+      violations.push(error); res.destroy();
+    }).finally(() => pending.delete(handler));
+    pending.add(handler);
+  });
   server.listen(0,'127.0.0.1',2048);
   await once(server,'listening');
   origin = `http://127.0.0.1:${server.address().port}`;
   reset();
   return {
     origin, attach(process) { child = process; },
-    async inspect(outputs, rerun, digestControl) {
+    async inspect(outputs, rerun, digestControl, interruptNext = false) {
+      // Closing the socket does not cancel a provider mutation already underway.
+      stop.resolve();
+      if (pending.size) await Promise.all([...pending]);
+      if (active) await new Promise(resolve => setImmediate(resolve));
       assert.deepEqual(violations, []);
       assert.equal(active,0);
       assert.equal(new Set(operations).size, operations.length, 'mutation replayed');
@@ -198,12 +253,16 @@ export async function provider(dir, inputs, spec) {
         const h = createHash('sha256');
         for await (const chunk of result.body) h.update(chunk);
         const expected = r.id === originalIds.get(r.original) ? inputs.get(r.original).oldSha : inputs.get(r.original).sha;
-        assert.equal('sha256:' + h.digest('hex'), expected);
+        const actual = 'sha256:' + h.digest('hex');
+        if (corrupt.has(r.original)) {
+          assert.notEqual(actual,expected);
+          assert.equal(actual,r.sha);
+        } else assert.equal(actual,expected);
         downloaded++;
       }
       assert.deepEqual(violations,[]);
       if (outputs) {
-        assert(!draft && !temps && records.size === inputs.size);
+        assert(draft === Boolean(spec.keepDraft) && !temps && records.size === inputs.size);
         assert.equal(outputs.id,'71');
         // The listing retains ID insertion order, even when a PATCH renamed the item.
         const expected = [...records.values()].filter(r => !spec.skip || !seeds.has(r.name)).map(info);
@@ -212,12 +271,24 @@ export async function provider(dir, inputs, spec) {
           assert([...seeds].every(([name,id]) => names.get(name).id === id && names.get(name).sha === inputs.get(name).sha));
           metrics.contractViolation = 'retained original IDs despite overwrite';
         } else {
-          assert([...inputs.keys()].every(name => spec.skip && seeds.has(name) ? names.get(name).id === seeds.get(name) : replaced(name)));
+          assert([...inputs.keys()].every(name => {
+            const entry = inputs.get(name);
+            const retained = spec.skip || (spec.reuse && !spec.noDigest && entry.oldSha === entry.sha);
+            return retained && seeds.has(name) ? names.get(name).id === seeds.get(name) : replaced(name);
+          }));
         }
       }
       const result = {...metrics, downloaded, draft, missing:missing.size, gone:gone.size, temporary:temps,
         unchangedIds:[...seeds].filter(([name,id]) => names.get(name)?.id === id).length};
+      if (spec.frontier) {
+        result.corrupt = corrupt.size;
+        result.outstandingGaps = absentSince.size;
+      }
       if (rerun) {
+        scenario = interruptNext ? 'kill-wave' : undefined;
+        stop = Promise.withResolvers();
+        corrupt.clear();
+        absentSince.clear();
         // Preserve the actual inventory. Rebase the old-ID guard only for the
         // explicitly requested next invocation, not for an in-flight retry.
         seeds.clear();
