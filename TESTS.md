@@ -69,6 +69,31 @@ A preload counts asset handles, process resource usage and request-to-response-h
 
 Run `python3 -B scripts/live105-score.py NEW_DIRECTORY/samples.jsonl`. Require both existing wall rules on each phase (paired relative MAD gate and live absolute delta gate), the relative rule on active time independently, and the same per-pair request and RSS checks. Keep all samples, failures, IDs and original Gitea exceptions. No p95 claim from five action timings; use p95 only for the many individual API requests.
 
+### Replacement safety frontier (offline only)
+
+Replay the [archived observations](docs/action-gh-release-3.1.0-policy-observations.csv) from the repository root with Python 3. This reads only the 490 `frontier` timings (five rotating rounds per cell). Matching the report reproduces the **failed** comparisons, not release clearance.
+
+```bash
+set -o pipefail
+python3 -B scripts/replacement-lab/frontier_score.py docs/action-gh-release-3.1.0-policy-observations.csv |
+  diff -u docs/action-gh-release-3.1.0-frontier.csv -
+```
+
+The CSV retains build labels, not per-run bundle digests, temporary-name counts or descriptor-error flags. Raw timing JSONL additionally checks those fields. Compare median paired wall ratios against twice the stable relative MAD capped at 10%. Measurements include process startup through close, not subsequent download verification. Process FD sampling (every 3 ms in separate diagnostics) can miss peaks and count its own descriptor. See the [journal](docs/action-gh-release-3.1.0-journal.md) for the complete synchronous `safety` rerun, the separate incomplete ledger and historical identity outcomes. Neither fault series enters timing scores.
+
+Optional fixture collection requires trusted absolute checkout paths on macOS or Linux with Node 24, no credentials and an empty external `OUT` directory. `STABLE` is `76df9a0d4636bcedaa4271df5a97749b18adabf5`, `FROZEN` is `bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3`, and `PILOT` must already contain the preserved local-only prototype bundle. That prototype is not distributed here and is not the bulk experiment below. Without it, use CSV replay only. Never dispatch or publish these experiments.
+
+```bash
+set -euo pipefail
+set -C
+lab="$PWD/scripts/replacement-lab"
+digest=52adbf1f94401af60aa9a01decec374c10a6df46410e8618f226dee2f4169247
+for suite in smoke frontier failure descriptors; do
+  node "$lab/frontier.mjs" "$suite" "$STABLE" "$FROZEN" "$PILOT" "$digest" > "$OUT/$suite.jsonl"
+done
+python3 -B "$lab/frontier_score.py" "$OUT/frontier.jsonl" > "$OUT/summary.csv"
+```
+
 ### Bulk replacement feasibility (offline, not an admission gate)
 
 Use clean, trusted absolute checkouts of `softprops/action-gh-release` on Node 24. `STABLE` is v3.0.6 peeled to `76df9a0d4636bcedaa4271df5a97749b18adabf5`; `FROZEN` and a **disposable** `PILOT` start at `aa29aa0c8101f78575350c106ba845ed032368cc`. Run `npm ci` in the latter two. `OUT` is an existing empty output directory outside the checkouts. Only the control and experiments are built locally. Never push the pilot, use a real token, or substitute an experimental build for a release candidate.
