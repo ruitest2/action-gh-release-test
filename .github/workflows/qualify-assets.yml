@@ -67,8 +67,9 @@ jobs:
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         env:
           INPUT_TOKEN: ${{ github.token }}
+          SEED_OUTPUT: ${{ steps.seed.outputs.assets }}
         with:
-          script: await require('./scripts/qualify-assets.cjs').upload(core)
+          script: await require('./scripts/qualify-assets.cjs').upload(core, github, context)
       - name: Compare output IDs, release inventory and downloaded bytes
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         env:

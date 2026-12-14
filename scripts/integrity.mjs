@@ -25,7 +25,16 @@ const manifest = (await committed('action.yml')).toString();
 assert.match(manifest, /^runs:\s*\n\s+using:\s*['"]?node24['"]?\s*\n\s+main:\s*['"]?dist\/index\.js['"]?\s*$/m);
 const bundle = await committed('dist/index.js');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-console.log(JSON.stringify({ sha, node: process.version, bundle_sha256: hash(bundle) }));
+const bundleHash = hash(bundle);
+console.log(JSON.stringify({ sha, node: process.version, bundle_sha256: bundleHash }));
+// Preserve historical observations only for known pre-identity bundles. New
+// candidates must reject both colliding inputs before the first upload.
+const legacyCollision = new Set([
+  'e695e39cc9b484225ce49c792b42bd704fc195a90986eec1afb0c8333ee25de4', // #906
+  'efe6f77f09318e44435c7775e62ceb2da5267849db86cf451199e9f163b2aa6f', // #908 / #909
+  'e1d8ddf8c6896152e73071176b6b0b6a14215a82f2eeeb4879a78136839cb052', // #910
+  'cedfe7bf540916fdcabb823cdf757dc8b4eef3e343f03d6e5bda7d16f277699a', // #911 / #913
+]).has(bundleHash);
 
 const wanted = Buffer.from([0, 255, 42, 10]);
 const other = Buffer.from([0, 254, 42, 10]);
@@ -176,6 +185,15 @@ async function run(dir, scenario, { prior, replace, delayed, noDigest, corrupt, 
       live_id: live?.id, bytes_match: bytes?.equals(wanted) }));
     if (violation) throw violation;
     assert.equal(signal, null);
+    if (collision && !legacyCollision) {
+      assert.deepEqual(mutations, [], 'colliding paths must fail before either upload');
+      assert.equal(live, undefined);
+      assert.equal(code, 1);
+      assert.equal(text, '', 'failed invocation emitted outputs');
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /ambiguous|collision|conflict|refusing|already[ _]exists|422/i);
+      return;
+    }
     const expected = replace ? ['delete:90', 'post'] : ['post'];
     if (collision || corrupt === 'partial') expected.push('post');
     if (collision && !failure) expected.push('delete:91', 'post');

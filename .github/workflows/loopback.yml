@@ -48,4 +48,6 @@ jobs:
           node scripts/resources.mjs "$PWD/action-under-test" "$ACTION_REF" --csv "${limits[@]}"
       - name: Check upload receipts, provider integrity and combined step outputs
         if: inputs.action_ref != ''
-        run: node scripts/integrity.mjs "$PWD/action-under-test" "$ACTION_REF"
+        run: |
+          node scripts/integrity.mjs "$PWD/action-under-test" "$ACTION_REF"
+          node scripts/identity.mjs "$PWD/action-under-test" "$ACTION_REF"

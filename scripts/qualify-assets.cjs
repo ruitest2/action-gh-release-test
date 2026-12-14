@@ -42,20 +42,37 @@ async function reserve(github, context) {
   await github.rest.git.createRef({...coords, ref: `refs/tags/${TAG}`, sha: ref.object.sha});
 }
 
-async function upload(core) {
+async function upload(core, github, context) {
   // Use the same hosted Node 24 as a node24 action, against the real API. Capture
   // the bundle's upload receipts: GitHub stores only the final asset for a name.
-  const child = spawnSync(process.execPath, [bundle], {encoding: 'utf8', env: {...process.env,
+  const invoke = files => spawnSync(process.execPath, [bundle], {encoding: 'utf8', env: {...process.env,
     INPUT_TAG_NAME: TAG, INPUT_PRERELEASE: 'true', INPUT_MAKE_LATEST: 'false', INPUT_WORKING_DIRECTORY: 'fixture',
     INPUT_PRESERVE_ORDER: 'true', INPUT_FAIL_ON_UNMATCHED_FILES: 'true', INPUT_OVERWRITE_FILES: 'true',
-    INPUT_FILES: ['overlap/*.bin', 'overlap/one.bin', 'left/shared.bin', 'right/shared.bin'].join('\n')}});
+    INPUT_FILES: files.join('\n')}});
+  const historical = [baseline, '76df9a0d4636bcedaa4271df5a97749b18adabf5',
+    '29f7d8d3776b6e2cd9f5e2807e6e230f893b6f62', 'aa29aa0c8101f78575350c106ba845ed032368cc',
+    'bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3'].includes(ACTION_REF);
+  const overlap = ['overlap/*.bin', 'overlap/one.bin'];
+  const conflict = [...overlap, 'left/shared.bin', 'right/shared.bin'];
+  if (!historical) {
+    const result = invoke(conflict);
+    if (result.error) throw result.error;
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /::error::Asset name collision/);
+    const {data} = await github.rest.repos.getReleaseByTag({...context.repo, tag: TAG});
+    const inventory = await github.paginate(github.rest.repos.listReleaseAssets,
+      {...context.repo, release_id: data.id, per_page: 100});
+    assert.deepEqual(inventory.map(a => [a.id,a.name]), [[JSON.parse(process.env.SEED_OUTPUT)[0].id,'keep.bin']]);
+  }
+  const child = invoke(historical ? conflict : [...overlap, 'right/shared.bin']);
   if (child.error) throw child.error;
   process.stdout.write(child.stdout);
   process.stderr.write(child.stderr);
   assert.equal(child.status, 0, 'committed action bundle failed');
   const receipts = Array.from(child.stdout.matchAll(/✅ Uploaded (one\.bin|shared\.bin)\r?$/gm), match => match[1]);
   // Only v3.0.4 is allowed to perform the extra upload on the overlapping path.
-  const expected = ACTION_REF === baseline ? ['one.bin', 'one.bin', 'shared.bin', 'shared.bin'] : ['one.bin', 'shared.bin', 'shared.bin'];
+  const expected = ACTION_REF === baseline ? ['one.bin', 'one.bin', 'shared.bin', 'shared.bin']
+    : historical ? ['one.bin', 'shared.bin', 'shared.bin'] : ['one.bin', 'shared.bin'];
   assert.deepEqual(receipts, expected, 'unexpected upload count/order');
   await writeJsonSummary(core, 'Successful uploads in order', receipts);
 }
