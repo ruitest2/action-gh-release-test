@@ -26,16 +26,19 @@ def plan():
 
 
 def collect(run_id, pair, sha, harness):
+    require(re.fullmatch('[1-9][0-9]*', run_id), 'invalid dispatch receipt')
     run = q.get_run(run_id)
-    require(run['head_sha'] == harness and run['head_branch'] == 'main' and run['run_attempt'] == 1
-            and run['path'] == '.github/workflows/live105.yml' and run['event'] == 'workflow_dispatch'
-            and run['display_title'] == f'live105-{pair}-{sha}' and str(run['id']) == run_id,
-            'unexpected run identity')
     if run['status'] != 'completed':
         subprocess.run(['gh', 'run', 'watch', run_id, '-R', q.REPO, '--interval', '30', '--exit-status'],
                        check=True, stdout=subprocess.DEVNULL)
         run = q.get_run(run_id)
-    require(run['conclusion'] == 'success' and run['run_attempt'] == 1, 'failed run; inspect original receipt')
+    # Dispatch metadata can be incomplete while a run is queued. Check the
+    # completed receipt in full before accepting evidence or starting another job.
+    require(run['head_sha'] == harness and run['head_branch'] == 'main' and run['run_attempt'] == 1
+            and run['path'] == '.github/workflows/live105.yml' and run['event'] == 'workflow_dispatch'
+            and run['display_title'] == f'live105-{pair}-{sha}' and str(run['id']) == run_id,
+            'unexpected run identity')
+    require(run['conclusion'] == 'success', 'failed run; inspect original receipt')
     job, = q.api(f'{ROOT}/actions/runs/{run_id}/attempts/1/jobs')['jobs']
     require(job['conclusion'] == 'success' and job['head_sha'] == harness
             and all(step['conclusion'] == 'success' for step in job['steps']), 'incomplete job')
@@ -50,11 +53,30 @@ def collect(run_id, pair, sha, harness):
     return sample, datetime.fromisoformat(run['updated_at'].replace('Z', '+00:00')).timestamp()
 
 
-def execute(directory):
+def execute(directory, resume=False):
     harness = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
-    directory.mkdir()
-    (directory / 'harness').write_text(harness + '\n')
+    ledger = directory / 'samples.jsonl'
+    if resume:
+        require((directory / 'harness').read_text().strip() == harness, 'harness changed')
+    else:
+        directory.mkdir()
+        (directory / 'harness').write_text(harness + '\n')
+    previous = ledger.read_text().splitlines() if ledger.exists() else []
     for i, (pair, sha) in enumerate(plan()):
+        path = directory / str(i + 1)
+        intent, receipt = path.with_suffix('.intent'), path.with_suffix('.receipt')
+        if receipt.exists():
+            require(intent.read_text().strip() == f'{pair} {sha}', 'wrong intent')
+            run_id = receipt.read_text().strip()
+            sample, completed = collect(run_id, pair, sha, harness)
+            if i < len(previous):
+                require(sample == json.loads(previous[i]), 'sample changed')
+            else:
+                with ledger.open('a') as out:
+                    print(json.dumps(sample), file=out)
+            print('reconciled', pair, sha, run_id, flush=True)
+            continue
+        require(i >= len(previous) and not intent.exists(), 'missing receipt; never repeat ambiguous dispatch')
         if i:
             # One full hour after completion, not after dispatch. No hosted runner sits idle.
             time.sleep(max(0, completed + 3660 - time.time()))
@@ -63,22 +85,24 @@ def execute(directory):
         require(q.api(f'{ROOT}/immutable-releases')['enabled'] is False, 'immutable testbed')
         for status in ('queued', 'in_progress', 'waiting', 'requested', 'pending'):
             require(not q.api(f'{ROOT}/actions/runs?status={status}&per_page=1')['workflow_runs'], 'testbed busy')
-        path = directory / str(i + 1)
-        path.with_suffix('.intent').write_text(f'{pair} {sha}\n')
+        with intent.open('x') as out:
+            print(pair, sha, file=out)
         run_id = q.dispatch(sha, 'live105', {'pair': str(pair), 'action_repository': q.UPSTREAM})
-        path.with_suffix('.receipt').write_text(run_id + '\n')
+        receipt.write_text(run_id + '\n')
         sample, completed = collect(run_id, pair, sha, harness)
-        with (directory / 'samples.jsonl').open('a') as out:
+        with ledger.open('a') as out:
             print(json.dumps(sample), file=out)
         print('verified', pair, sha, run_id, flush=True)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--execute', type=Path, metavar='NEW_DIRECTORY')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--execute', type=Path, metavar='NEW_DIRECTORY')
+    mode.add_argument('--resume', type=Path, metavar='EXISTING_DIRECTORY')
     args = parser.parse_args()
-    if args.execute:
-        execute(args.execute)
+    if args.execute or args.resume:
+        execute(args.execute or args.resume, bool(args.resume))
     else:
         for entry in plan():
             print(*entry)
