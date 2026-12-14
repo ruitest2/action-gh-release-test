@@ -64,6 +64,7 @@ function fixture(t, stable = false, single = false) {
     f.reads.push(id);
     return new Response(f.bytes.get(id));
   });
+  f.git = github.rest.git;
   f.reserve = () => reserve(github, context);
   f.inspect = phase => inspect(phase, github, context);
   f.cleanup = () => cleanup(github, context);
@@ -194,6 +195,34 @@ test('refuses collisions and only removes an owned partial release or a bare res
   assert.ok(f.releases.has(9) && f.refs.has(`tags/${tag}`));
   await f.cleanup();
   assert.ok(!f.releases.has(9) && !f.refs.has(`tags/${tag}`));
+});
+
+test('a stale read after a successful delete is checked again without replay', async t => {
+  const f = fixture(t);
+  await f.reserve();
+  const remove = t.mock.method(f.git, 'deleteRef');
+  const read = f.git.getRef;
+  let stale = 0;
+  t.mock.method(f.git, 'getRef', async args => {
+    if (remove.mock.callCount() && stale++ === 0) {
+      return {data:{ref:`refs/${args.ref}`,object:{type:'commit',sha:context.sha}}};
+    }
+    return read(args);
+  });
+  await f.cleanup();
+  assert.equal(stale,2);
+  assert.equal(remove.mock.callCount(),1);
+  assert.deepEqual([...f.refs.keys()],['tags/other']);
+});
+
+test('a changed target after deletion halts verification without touching it', async t => {
+  const f = fixture(t);
+  await f.reserve();
+  const changed = 'b'.repeat(40);
+  const remove = t.mock.method(f.git, 'deleteRef', async ({ref}) => f.refs.set(ref,changed));
+  await assert.rejects(f.cleanup(), /moved/);
+  assert.equal(remove.mock.callCount(),1);
+  assert.equal(f.refs.get(`tags/${tag}`),changed);
 });
 
 test('an action receipt protects cleanup even before inspection succeeds', async t => {

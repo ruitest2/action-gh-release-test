@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
 const fs = require('node:fs');
 const {join} = require('node:path');
+const {setTimeout: delay} = require('node:timers/promises');
 const {matchingReleases} = require('./release-harness.js');
 
 const repo = 'ruitest2/action-gh-release-test';
@@ -63,17 +64,25 @@ async function api(request, allowMissing = false) {
   }
 }
 
-async function checkRef(github, context, tag, present) {
-  const result = await api(github.rest.git.getRef({...context.repo, ref: `tags/${tag}`}), true);
-  if (!present) return assert.ok(result === null, 'tag already exists');
-  const ref = result?.data;
-  assert.ok(ref?.ref === `refs/tags/${tag}` && ref.object.type === 'commit' && ref.object.sha === context.sha,
-    'reserved tag missing or moved');
+async function checkRef(github, context, tag, expected) {
+  // Only a successful DELETE can enter this consistency window. Re-read
+  // the exact ref without ever retrying the deletion or accepting a move.
+  for (const ms of expected === 'deleted' ? [0, 250, 1000, 2000] : [0]) {
+    if (ms) await delay(ms);
+    const result = await api(github.rest.git.getRef({...context.repo, ref: `tags/${tag}`}), true);
+    if (expected === 'unused') return assert.ok(result === null, 'tag already exists');
+    if (expected === 'deleted' && result === null) return;
+    const ref = result?.data;
+    assert.ok(ref?.ref === `refs/tags/${tag}` && ref.object.type === 'commit' && ref.object.sha === context.sha,
+      'reserved tag missing or moved');
+    if (expected === 'owned') return;
+  }
+  throw new Error('tag still visible after deletion; inspect without replaying the write');
 }
 
 async function reserve(github, context) {
   const tag = runTag(context);
-  await checkRef(github, context, tag, false);
+  await checkRef(github, context, tag, 'unused');
   assert.ok(!(await api(matchingReleases(github, context.repo, tag))).length, 'release already exists');
   await api(github.rest.git.createRef({...context.repo, ref: `refs/tags/${tag}`, sha: context.sha}));
 }
@@ -143,7 +152,7 @@ async function inspect(phase, github, context) {
   const {ACTION_REF} = process.env;
   assert.ok(ACTION_REF === stable || ACTION_REF === candidate, 'unexpected action revision');
   const out = outputs(phase);
-  await checkRef(github, context, tag, true);
+  await checkRef(github, context, tag, 'owned');
   const release = await ownedRelease(github, context, tag);
   const releaseId = release.id;
   assert.ok(release.draft === false && release.prerelease === true, 'expected published prerelease');
@@ -197,7 +206,7 @@ async function inspect(phase, github, context) {
 
 async function cleanup(github, context) {
   const tag = runTag(context);
-  await checkRef(github, context, tag, true);
+  await checkRef(github, context, tag, 'owned');
   const release = await ownedRelease(github, context, tag, true);
   const state = temp(`${tag}.ids.json`);
   if (fs.existsSync(state)) assert.ok(json(fs.readFileSync(state, 'utf8')).releaseId === release?.id, 'release ID changed');
@@ -207,10 +216,10 @@ async function cleanup(github, context) {
   }
   if (release) {
     await api(github.rest.repos.deleteRelease({...context.repo, release_id: release.id}));
-    await checkRef(github, context, tag, true);
+    await checkRef(github, context, tag, 'owned');
   }
   await api(github.rest.git.deleteRef({...context.repo, ref: `tags/${tag}`}));
-  await checkRef(github, context, tag, false);
+  await checkRef(github, context, tag, 'deleted');
   assert.ok(!(await api(matchingReleases(github, context.repo, tag))).length, 'release still present');
 }
 
