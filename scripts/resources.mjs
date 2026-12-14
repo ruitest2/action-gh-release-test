@@ -93,7 +93,7 @@ const base = `/repos/${repo}/releases`;
 const id = 731;
 const assetPath = `${base}/${id}/assets`;
 
-async function measure(dir, bundle, limit, workload, stable) {
+async function measure(dir, bundle, limit, workload, stable, beforePublish) {
   const { scenario, count, size, latencyMs = 20, fault = 0, ordered = false,
     fdLimit, throttle, heapLimitMiB, stallMs = 0 } = workload;
   const files = await fixtures(dir, workload);
@@ -186,11 +186,12 @@ async function measure(dir, bundle, limit, workload, stable) {
         for await (const chunk of req) body += chunk;
         assert.equal(JSON.parse(body).draft, false);
         assert.ok(!fault && release.draft && stored.length === count, 'premature or repeated publication');
+        assert.equal(assetPages, beforePublish ? pages : 0, 'wrong publication boundary');
         release.draft = false;
-        return send(200, release);
+        return send(200, {...release, assets:[...unrelated,...stored]});
       }
       if (route === `GET ${assetPath}`) {
-        assert.equal(release.draft, false);
+        assert.equal(release.draft, beforePublish);
         assert.equal(url.searchParams.get('per_page'), '100');
         const page = Number(url.searchParams.get('page') ?? 1);
         assert.equal(page, ++assetPages, 'unexpected asset page');
@@ -342,6 +343,7 @@ async function main() {
   const limit = values['expect-limit'] === undefined ? undefined : Number(values['expect-limit']);
   if (limit !== undefined) assert.ok([4, 8, 16, 24, 32, 48, 64, 96].includes(limit), 'unsupported concurrency limit');
   const bundleSha256 = await identify(checkout, sha);
+  const beforePublish = (await fs.readFile(join(checkout,'action.yml'),'utf8')).includes('checked before publishing a draft');
   const workloads = [
     { scenario: 'small', count: 96, size: 16384 },
     { scenario: 'large', count: 20, size: 4 * 2 ** 20 },
@@ -371,7 +373,7 @@ async function main() {
   for (const workload of workloads) {
     const dir = await fs.mkdtemp(join(tmpdir(), 'resource-'));
     try {
-      const result = await measure(dir, join(checkout, 'dist/index.js'), limit, workload, sha === stableSha);
+      const result = await measure(dir, join(checkout, 'dist/index.js'), limit, workload, sha === stableSha, beforePublish);
       rows.push({ sha, bundleSha256, node: process.version, platform: process.platform, arch: process.arch, ...result });
     } finally {
       await fs.rm(dir, { recursive: true, force: true });

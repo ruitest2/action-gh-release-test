@@ -51,3 +51,4 @@ jobs:
         run: |
           node scripts/integrity.mjs "$PWD/action-under-test" "$ACTION_REF"
           node scripts/identity.mjs "$PWD/action-under-test" "$ACTION_REF"
+          node scripts/publication.mjs "$PWD/action-under-test" "$ACTION_REF"
