@@ -19,7 +19,7 @@ function fixture(t, stable = false, single = false) {
   t.after(() => { process.chdir(cwd); process.env = env; fs.rmSync(dir, {recursive: true}); });
   process.chdir(dir);
   process.env = {...env, RUNNER_TEMP: dir, GITHUB_RUN_ATTEMPT: '3', TAG_NAME: tag, SINGLE_WAVE:String(single),
-    ACTION_REF: stable ? '76df9a0d4636bcedaa4271df5a97749b18adabf5' : 'b98ebead2a30fbc378a4972d25146e1605fbbc3b'};
+    ACTION_REF: stable ? '76df9a0d4636bcedaa4271df5a97749b18adabf5' : '5a36e001e7b9eb3028ec19a661393b97f050f7ac'};
   const refs = new Map([['tags/other', context.sha]]);
   const releases = new Map([[1, {id: 1, tag_name: `${tag}-other`}]]);
   const release = {id: 9, author: {login: 'github-actions[bot]'}, name: `Performance ${tag}`, tag_name: tag,
