@@ -69,6 +69,29 @@ A preload counts asset handles, process resource usage and request-to-response-h
 
 Run `python3 -B scripts/live105-score.py NEW_DIRECTORY/samples.jsonl`. Require both existing wall rules on each phase (paired relative MAD gate and live absolute delta gate), the relative rule on active time independently, and the same per-pair request and RSS checks. Keep all samples, failures, IDs and original Gitea exceptions. No p95 claim from five action timings; use p95 only for the many individual API requests.
 
+### Bulk replacement feasibility (offline, not an admission gate)
+
+Use clean, trusted absolute checkouts of `softprops/action-gh-release` on Node 24. `STABLE` is v3.0.6 peeled to `76df9a0d4636bcedaa4271df5a97749b18adabf5`; `FROZEN` and a **disposable** `PILOT` start at `aa29aa0c8101f78575350c106ba845ed032368cc`. Run `npm ci` in the latter two. `OUT` is an existing empty output directory outside the checkouts. Only the control and experiments are built locally. Never push the pilot, use a real token, or substitute an experimental build for a release candidate.
+
+```bash
+set -euo pipefail
+lab="$PWD/scripts/replacement-lab"
+git -C "$PILOT" apply --check "$lab/prefetch.patch"
+git -C "$PILOT" apply "$lab/prefetch.patch"
+(cd "$PILOT" && npm run build)
+node "$lab/build.mjs" "$FROZEN" "$OUT/build"
+for suite in smoke faults recovery matrix; do
+  node "$lab/run.mjs" "$suite" "$STABLE" "$FROZEN" "$OUT/build" "$PILOT" > "$OUT/$suite.jsonl"
+done
+python3 -B "$lab/score.py" "$OUT/matrix.jsonl" > "$OUT/summary.csv"
+```
+
+The live five-pair result is the reference for GitHub latency. This local matrix runs five rotating rounds, not a prediction of hosted throughput. Wall time spans process startup to exit. The byte checks follow exit and do not count as action calls. The server stores actual request bytes on disk, verifies SHA-256 and downloads all surviving IDs. The 8 ms and 120 ms delays apply to asset mutations; the constrained child has 64 descriptors and 64 MiB of V8 old space. An `EMFILE` or a rejected upload at the 1,000-asset ceiling is not a completed workload. `score.py` emits the flags for every cell; a successful report-generation exit is not a passing performance verdict.
+
+`exposed` starts on admission of a DELETE of the original without a confirmed replacement; `gone` counts originals actually removed while still missing a correct canonical replacement. `missing` counts absent canonical names, even if the original has a backup. `temps` counts visible staging and backup entries. The model uses provider state, not CDN state. Treat `skip` as an intentional contract violation, not a fast path. Fault tests include explicit rejection, interrupted transport, cancellation, compensation denial, immutable writes and a new invocation against the surviving inventory. A rerun that refuses unknown temporary ownership is safe refusal, not automatic recovery.
+
+`replacement-providers.yml` separately exercises just the provider APIs on disposable GitHub and local Gitea fixtures. Dispatch only on testbed main with explicit authorization and idle write capacity. Check public bytes separately from inventory and ID-based reads. A stale public response fails the experiment even if the ID is valid. Timings include deliberate readbacks and are not comparable to the action gates. Verify cleanup even on negative results.
+
 # Qualifying a release
 
 Use a trusted checkout of testbed `main`, Python 3.9+, and an authenticated `gh` that returns a run URL from `gh workflow run`. Run the previous stable first. For an annotated tag, use the **peeled commit**, not the tag object's SHA. The candidate must be the final commit in upstream `master`; replace the candidate **and rerun** if it changes.
