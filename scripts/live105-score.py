@@ -9,12 +9,14 @@ import sys
 BUILDS = {
     'stable': dict(sha='76df9a0d4636bcedaa4271df5a97749b18adabf5',
                    bundleSha256='e83ecc7d564bff536a2fd9f7fe971838ec453f3c5732f25344b013b2c5807eba'),
-    'candidate': dict(sha='b98ebead2a30fbc378a4972d25146e1605fbbc3b',
+    'candidate': dict(sha='5a36e001e7b9eb3028ec19a661393b97f050f7ac',
                       bundleSha256='7d835dc71b530e3f4b027b86ac086ec9ed68ee9e711d1c97138fe929e13bf369'),
 }
 # Offline replay only. A single ledger must use a single pinned pair.
 HISTORICAL = dict(sha='aa29aa0c8101f78575350c106ba845ed032368cc',
                   bundleSha256='cedfe7bf540916fdcabb823cdf757dc8b4eef3e343f03d6e5bda7d16f277699a')
+PRIOR = dict(BUILDS['candidate'], sha='b98ebead2a30fbc378a4972d25146e1605fbbc3b')
+FROZEN = dict(HISTORICAL, sha='bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3')
 PHASES = ('create', 'replace')
 RESOURCES = ('peakRssKiB', 'peakOpenFiles', 'openAtExit', 'peakActive', 'requests')
 KINDS = ('upload', 'delete', 'other')
@@ -107,7 +109,10 @@ def score_phase(rows, phase):
 def score(rows):
     if len(rows) != 10:
         raise ValueError('expected five complete pairs')
-    builds = dict(BUILDS, candidate=HISTORICAL) if rows[1]['sha'] == HISTORICAL['sha'] else BUILDS
+    builds = BUILDS
+    for previous in (HISTORICAL, PRIOR):
+        if rows[1]['sha'] == previous['sha']:
+            builds = dict(BUILDS, candidate=previous)
     runs, run_ids, releases = [], set(), set()
     for i, row in enumerate(rows):
         pair = 1 + i // 2
@@ -132,6 +137,45 @@ def score(rows):
     return dict(passed=all(p['passed'] for p in phases.values()), builds=builds, runs=runs, **phases)
 
 
+def compare_policies(rows):
+    """Never replace the original verdict with the proposed replacement exception."""
+    if len(rows) != 15 or len({r['runId'] for r in rows}) != 15 or len({r['create']['releaseId'] for r in rows}) != 15:
+        raise ValueError('need five independent triplets')
+    for i, row in enumerate(rows):
+        pair = 1 + i // 3
+        order = ('stable', 'candidate', 'frozen') if pair % 2 else ('frozen', 'candidate', 'stable')
+        if row['role'] != order[i % 3] or row['pair'] != pair:
+            raise ValueError('wrong comparison order')
+    original = score([r for r in rows if r['role'] != 'frozen'])
+    if original['builds'] != BUILDS:
+        raise ValueError('not the current candidate')
+    paired_rows = []
+    for r in rows:
+        if r['role'] == 'stable':
+            continue
+        if r['role'] == 'frozen':
+            if any(r[k] != v for k, v in FROZEN.items()) or r['cleanup'] is not True or type(r['runId']) is not int or r['runId'] <= 0:
+                raise ValueError('unverified frozen receipt')
+            for phase in PHASES:
+                validate_phase(r[phase], phase, 'candidate')
+                if r[phase]['manifestSha256'] != original[phase]['manifestSha256']:
+                    raise ValueError('different workload')
+            if r['create']['releaseId'] != r['replace']['releaseId']:
+                raise ValueError('wrong release')
+            paired_rows.append(dict(r, role='stable'))
+        else:
+            paired_rows.append(r)
+    comparison = score_phase(paired_rows, 'replace')
+    candidate = [r['replace'] for r in rows if r['role'] == 'candidate']
+    floors = [(sum(p['latencies']['delete']) + sum(p['latencies']['upload'])) / 8 for p in candidate]
+    if min(floors) <= 0:
+        raise ValueError('invalid service floor')
+    overhead = stats([p['activeMs'] / floor for p, floor in zip(candidate, floors)])
+    proposed = original['create']['passed'] and comparison['passed'] and overhead['median'] <= 1.25
+    return dict(original=original, frozen=FROZEN, replacementVsFrozen=comparison,
+                serviceFloorMs=stats(floors), activeOverFloor=overhead, limit=1.25,
+                proposedLivePassed=proposed, passed=original['passed'])
+
 def main(args):
     if len(args) != 1:
         print('Usage: live105-score.py SAMPLES.jsonl', file=sys.stderr)
@@ -139,7 +183,7 @@ def main(args):
     try:
         with open(args[0], encoding='utf-8') as file:
             rows = [json.loads(line, object_pairs_hook=unique_object) for line in file]
-        result = score(rows)
+        result = compare_policies(rows) if len(rows) == 15 else score(rows)
         print(json.dumps(result, allow_nan=False))
         return 0 if result['passed'] else 1
     except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError):

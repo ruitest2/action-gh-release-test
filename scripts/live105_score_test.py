@@ -37,6 +37,32 @@ def replay(raw):
 
 
 class Live105(unittest.TestCase):
+    def test_safety_policy_does_not_change_stable_failure_or_ignore_the_floor(self):
+        import copy
+        rows = []
+        ten = samples()
+        for i in range(5):
+            stable, candidate = sorted(ten[2*i:2*i+2], key=lambda r: r['role'] == 'candidate')
+            for row in (stable, candidate):
+                row['replace'].update(wallMs=191000, idleMs=183000, activeMs=8000)
+            candidate['replace'].update(wallMs=199000, activeMs=16000)
+            candidate['replace']['latencies'].update(upload=[512]*105, delete=[512]*105)
+            frozen = dict(copy.deepcopy(candidate), **live.FROZEN, role='frozen', runId=300+i)
+            for phase in live.PHASES:
+                frozen[phase]['releaseId'] = 400+i
+            rows.extend([stable, candidate, frozen] if not i % 2 else [frozen, candidate, stable])
+        result = live.compare_policies(rows)
+        self.assertFalse(result['passed'])
+        self.assertTrue(result['proposedLivePassed'])
+        self.assertEqual(result['serviceFloorMs']['median'], 13440)
+        for row in rows:
+            if row['role'] == 'candidate':
+                row['replace']['latencies']['upload'] = [300]*105
+        self.assertFalse(live.compare_policies(rows)['proposedLivePassed'])
+        rows[2]['sha'] = live.BUILDS['stable']['sha']
+        with self.assertRaises(ValueError):
+            live.compare_policies(rows)
+
     def test_replay_requires_one_exact_build_across_all_pairs(self):
         rows = samples()
         rows[1].update(live.HISTORICAL)

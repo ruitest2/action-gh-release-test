@@ -8,10 +8,10 @@ const {matchingReleases} = require('./release-harness.js');
 const repo = 'ruitest2/action-gh-release-test';
 const revisions = {
   stable: ['76df9a0d4636bcedaa4271df5a97749b18adabf5', 'e83ecc7d564bff536a2fd9f7fe971838ec453f3c5732f25344b013b2c5807eba'],
-  candidate: ['b98ebead2a30fbc378a4972d25146e1605fbbc3b', '7d835dc71b530e3f4b027b86ac086ec9ed68ee9e711d1c97138fe929e13bf369'],
+  frozen: ['bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3', 'cedfe7bf540916fdcabb823cdf757dc8b4eef3e343f03d6e5bda7d16f277699a'],
+  candidate: ['5a36e001e7b9eb3028ec19a661393b97f050f7ac', '7d835dc71b530e3f4b027b86ac086ec9ed68ee9e711d1c97138fe929e13bf369'],
 };
 const [stable] = revisions.stable;
-const [candidate] = revisions.candidate;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const validId = id => Number.isSafeInteger(id) && id > 0;
 const temp = name => join(process.env.RUNNER_TEMP, name);
@@ -150,7 +150,7 @@ async function inspect(phase, github, context) {
   const tag = runTag(context);
   const files = payloads(phase);
   const {ACTION_REF} = process.env;
-  assert.ok(ACTION_REF === stable || ACTION_REF === candidate, 'unexpected action revision');
+  assert.ok(Object.values(revisions).some(([ref]) => ref === ACTION_REF), 'unexpected action revision');
   const out = outputs(phase);
   await checkRef(github, context, tag, 'owned');
   const release = await ownedRelease(github, context, tag);
@@ -160,7 +160,7 @@ async function inspect(phase, github, context) {
     release.upload_url === `https://uploads.github.com/repos/${repo}/releases/${releaseId}/assets{?name,label}`,
     'unexpected release URLs');
   const expected = {id: String(releaseId), url: release.html_url, upload_url: release.upload_url};
-  if (ACTION_REF === candidate) Object.assign(expected, {
+  if (ACTION_REF !== stable) Object.assign(expected, {
     created: String(phase === 'create'), tag_name: tag, body: release.body ?? '',
   });
   for (const [key, value] of Object.entries(expected)) assert.ok(out[key] === value, `unexpected ${key} output`);

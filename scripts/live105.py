@@ -11,7 +11,8 @@ import qualify as q
 
 ROOT = f'repos/{q.REPO}'
 STABLE = '76df9a0d4636bcedaa4271df5a97749b18adabf5'
-CANDIDATE = 'b98ebead2a30fbc378a4972d25146e1605fbbc3b'
+FROZEN = 'bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3'
+CANDIDATE = '5a36e001e7b9eb3028ec19a661393b97f050f7ac'
 
 
 def require(condition, message):
@@ -19,9 +20,10 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def plan():
+def plan(with_frozen=False):
+    roles = (STABLE, CANDIDATE, FROZEN) if with_frozen else (STABLE, CANDIDATE)
     for pair in range(1, 6):
-        for sha in ((STABLE, CANDIDATE) if pair % 2 else (CANDIDATE, STABLE)):
+        for sha in (roles if pair % 2 else reversed(roles)):
             yield pair, sha
 
 
@@ -55,20 +57,23 @@ def collect(run_id, pair, sha, harness, count=105):
     return sample, datetime.fromisoformat(run['updated_at'].replace('Z', '+00:00')).timestamp()
 
 
-def execute(directory, resume=False, single_wave=False):
+def execute(directory, resume=False, single_wave=False, with_frozen=False):
     profile = (12,) if single_wave else ()
     harness = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
     ledger = directory / 'samples.jsonl'
     if resume:
         require((directory / 'harness').read_text().strip() == harness, 'harness changed')
         require((directory / 'single-wave').exists() == single_wave, 'profile changed')
+        require((directory / 'with-frozen').exists() == with_frozen, 'comparison changed')
     else:
         directory.mkdir()
         (directory / 'harness').write_text(harness + '\n')
         if single_wave:
             (directory / 'single-wave').touch(exist_ok=False)
+        if with_frozen:
+            (directory / 'with-frozen').touch(exist_ok=False)
     previous = ledger.read_text().splitlines() if ledger.exists() else []
-    for i, (pair, sha) in enumerate(plan()):
+    for i, (pair, sha) in enumerate(plan(with_frozen)):
         path = directory / str(i + 1)
         intent, receipt = path.with_suffix('.intent'), path.with_suffix('.receipt')
         if receipt.exists():
@@ -111,9 +116,10 @@ if __name__ == '__main__':
     mode.add_argument('--execute', type=Path, metavar='NEW_DIRECTORY')
     mode.add_argument('--resume', type=Path, metavar='EXISTING_DIRECTORY')
     parser.add_argument('--single-wave', action='store_true', help='independent 12-file diagnostic, never a bulk score')
+    parser.add_argument('--with-frozen', action='store_true', help='include an independent frozen control per pair')
     args = parser.parse_args()
     if args.execute or args.resume:
-        execute(args.execute or args.resume, bool(args.resume), args.single_wave)
+        execute(args.execute or args.resume, bool(args.resume), args.single_wave, args.with_frozen)
     else:
-        for entry in plan():
+        for entry in plan(args.with_frozen):
             print(*entry)
