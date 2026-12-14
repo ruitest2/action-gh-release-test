@@ -1,5 +1,105 @@
 # v3.1.0 pre-release qualification
 
+## Bulk replacement feasibility — December 14, 2026
+
+**NO-GO.** No experimental implementation meets the existing timing, request, integrity, availability and exposure requirements together. Keep the eight-original safety bound. The decision is whether to continue the hold under the v3.0.6 replacement target, or explicitly authorize a separate replacement-only performance budget for the safer algorithm. No threshold, action implementation or upstream release tag changed. The cold Gitea exception below remains independent.
+
+### What limits the direct path
+
+Use the five live pairs in the next section below, not loopback milliseconds, for release acceptance. GitHub [requires removing an existing name before a same-name upload](https://docs.github.com/en/rest/releases/assets#upload-a-release-asset). PATCH edits metadata, not file bytes. For 105 changed files the direct path uses 210 mutations out of 214 measured requests. With the observed candidate latencies, summing DELETE and POST intervals per run and dividing by eight gives a median **14.669 s** lower bound for perfect overlap. This omits preparation, discovery and output time. Making DELETE free still gives **9.395 s** from POSTs alone. Stable took **5.590 s** active; the paired active allowance was 6.83%.
+
+Even donating the four non-mutation requests to a hybrid and removing the four slowest POSTs from the eight-slot window for free leaves a median **8.792 s** floor and a paired ratio of **1.618**. The observed direct path would need roughly 20 perfectly utilized slots to meet the median paired target, before overhead. That is a lower bound under the recorded timings, not a recommended cap, a benchmark at 20 slots, or a universal claim about future provider performance.
+
+A server-side backup or staged rename needs at least one additional mutation per changed name. That exceeds the request gate before any timing claim. Under the live 64-write pacing rule, 315 mutations require at least four 61 s waits (244 s) versus three on the direct path. An exchange with 420 mutations needs six. At the [1,000-asset limit](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas) even one spare asset is unavailable. A preflight and direct fallback could avoid leaving parked names, but would restore the original performance problem at capacity.
+
+### Controlled experiments
+
+[Reproduction](../TESTS.md#bulk-replacement-feasibility-offline-not-an-admission-gate) · [All 790 timed and 314 safety/control observations](action-gh-release-3.1.0-replacement-observations.csv). Node 24.18.0, macOS arm64, five rotating rounds per workload. Wall medians in ms include action startup through exit; inventory and download readbacks follow. These are 8 ms loopback asset mutations unless marked high latency (120 ms). Small files alternate 96 and 2,048 bytes. Large files are 8 MiB each. Mixed batches replace every other file and create the rest. No paced GitHub timing was inferred from these results.
+
+| Controlled strategy | 24 | 105 | 500 | 1,000 | 105 mixed | 105 high latency | 24 large |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| v3.0.6 (unbounded reference) | 167.3 | 200.2 | 372.9 | 607.0 | 198.6 | 435.0 | 486.5 |
+| Frozen (eight held slots) | 199.0 | 443.8 | 1554.8 | 3007.0 | 277.8 | 3663.7 | 444.5 |
+| Prefetch and hash before admission | 199.9 | 428.9 | 1524.4 | 2923.1 | 276.6 | 3670.6 | 438.3 |
+| Adaptive (4 → 8) | 217.2 | 431.6 | 1520.0 | 2974.2 | 292.1 | 3712.3 | 488.9 |
+| Stage new, delete old, promote | 217.9 | 428.9 | 1414.5 | capacity failure | 290.5 | 3728.3 | 487.1 |
+| Park old, upload new, remove backup | 171.9 | 214.2 | 380.8 | capacity failure | 201.8 | 892.0 | 487.2 |
+| Stage new, park old, promote, remove backup | 182.2 | 234.0 | 440.1 | capacity failure | 217.2 | 1128.3 | 500.4 |
+
+CPU and API calls are medians. Other resource columns are maxima. Exposure starts with the original DELETE before canonical replacement. The raw `peakGone` records actual removal while a correct canonical replacement is still absent. A parked original preserves recoverability, but its canonical name is missing. These counters use authoritative server state, not cached public URLs.
+
+| 105 changed assets | CPU ms | Peak RSS MiB | File handles | HTTP | Calls | Exposed | Names missing | Temporary |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| v3.0.6 (unbounded reference) | 204.19 | 130.23 | 105 | 105 | 213 | 105 | 105 | 0 |
+| Frozen (eight held slots) | 199.05 | 118.92 | 8 | 8 | 213 | 8 | 8 | 0 |
+| Prefetch and hash before admission | 195.37 | 118.09 | 8 | 8 | 213 | 8 | 8 | 0 |
+| Adaptive (4 → 8) | 200.25 | 117.69 | 8 | 8 | 213 | 8 | 8 | 0 |
+| Stage new, delete old, promote | 235.49 | 122.78 | 8 | 52 | 318 | 8 | 8 | 96 |
+| Park old, upload new, remove backup | 219.99 | 124.95 | 8 | 75 | 318 | 0 | 41 | 57 |
+| Stage new, park old, promote, remove backup | 243.13 | 133.02 | 8 | 87 | 423 | 0 | 39 | 99 |
+
+- Pre-reading and hashing small files with separate handle and mutation pools did not recover latency-bound throughput. Adaptive admission grew from four to eight on slow operations, stopped on refusal, and did not retry writes. At 105 replacements, both remained more than 100% over stable by the paired metric. The frozen and pipelined builds completed the 192 MiB replacement workload by streaming and all 105 files with a 64-descriptor limit; stable exhausted descriptors in all five constrained rounds.
+- Parking the old asset was fastest among temporary strategies. Even its 105-file paired wall delta was +5.32% versus +1.30% allowed. It exposed up to 96 missing names under high latency. At 500 it cleared the timing rule but used 1,506 calls versus 1,006. All three temporary strategies hit capacity in all five full, mixed and identical runs at 1,000. The backup experiment left up to 48 names parked on a full release. All of these were local fixtures only.
+- Digest skipping on 105 identical assets took 144 ms and three calls, but retained all 105 old IDs under overwrite. It is a negative control, not a compatible optimization. Disabled overwrites preserved seeded IDs and uploaded only absent names. Ordered tests checked serial mutations across the original input order.
+- Exploratory failures were retained: the first smoke check followed name-map rather than listing order after rename; the second flagged the deliberately retained IDs. An early rerun check mistook a parked original for a new upload. The corrected checks use listing order, explicit negative-control classification and the original ID-to-byte mapping. The direct prototype's scoped tests all passed, but selecting only five files tripped global coverage thresholds. Its full 315-test run passed. No failed score was retried for a better time.
+
+### Failure and recovery boundaries
+
+157 first attempts covered 403, 404, 422, 429, 5xx, connection loss before or after mutation, forced cancellation, collisions, immutable rejection, invalid promotion identity and bad integrity evidence. None published the partial set. Of 144 fresh invocations against the resulting inventories, 86 completed and 58 refused without another mutation because temporary ownership was ambiguous. A definitive 422 allowed one in-process restoration after checking inventory and backup ID/digest. A 403 during restoration left the original under the backup name and the canonical name unavailable. A lost response did not authorize blind rollback. A new process cannot infer ownership from a name prefix. The digest-required staging experiments failed closed without provider digests; the direct controls remained compatible. No temporary strategy is approved for use.
+
+### Provider observations
+
+The [initial probe](https://github.com/ruitest2/action-gh-release-test/actions/runs/49192114519) failed on GitHub: after deletion the public name still returned HTTP 200 with old bytes. The [separate ID-verified diagnostic](https://github.com/ruitest2/action-gh-release-test/actions/runs/49192662448) retained that negative result. The promoted GitHub ID stayed `877269630`, the later replacement ID was `877269903`, and by-ID downloads matched. Yet the public name still returned the original bytes for `877269577`, and former temporary URLs still served bytes after rename or deletion. This does not establish a cache lifetime or attribute the effect exclusively to staging. The probe refused an occupied target before issuing a PATCH; it did not test server-side compare-and-swap.
+
+Gitea 1.24.7 and 1.26.4 both retained ID 2 on rename, returned 404 during the canonical gap, and served the correct replacement ID 3. Temporary names were observable on all providers. Both GitHub fixtures and the Gitea containers and volumes were removed. The provider probes are capability checks, not action qualification. None of the experimental bundles was dispatched with live credentials.
+
+### Source, qualification and decision
+
+The only upstream change was [#913](https://github.com/softprops/action-gh-release/pull/913), `AGENTS.md` and `RELEASE.md`. Master `bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3` has the same action sources, manifest, lockfile and 679,420-byte distribution as the frozen revision. [Trusted admission](https://github.com/ruitest2/action-gh-release-test/actions/runs/49193442216), [post-merge smoke](https://github.com/ruitest2/action-gh-release-test/actions/runs/49193609282) and [master CI](https://github.com/softprops/action-gh-release/actions/runs/49193606933) passed. Clean install, formatting, both typechecks, two byte-identical builds, 315 tests, 16 integrity and 24 transport scenarios plus the ambiguous upload control passed. npm found no production vulnerabilities; 88 signatures and 54 attestations verified. All 17 local and [hosted](https://github.com/ruitest2/action-gh-release-test/actions/runs/49198174965) resource gates passed, as did 20-round 96/105/500/1,000 single-glob controls. These do not override the full-replacement failure. All 35 testbed cases passed on attempt 1 at `a5294eb4f301b32863d1129e85a9dd09ab5fb9c4`. Pre/post release, draft and tag inventories matched, and no policy rulesets remained.
+
+[Provider experiments](https://github.com/ruitest2/action-gh-release-test/pull/72), [by-ID correction](https://github.com/ruitest2/action-gh-release-test/pull/73) and [local-only prototypes](https://github.com/ruitest2/action-gh-release-test/pull/74) live in the testbed. The 790-run matrix used pilot digest `6c90bda3fd144eeaeab01e027e9b421490295147eb758446940cea7fe2d9c591` and experimental digest `9ae5b6aadcca187c4eaf243bd75adfcb152b10692ef807856d3be4cd0b0b326c`. Adding the lab-only compensation path produced `80ed3475625dbc961876611875ad421517736b60acd06a904aeb2a80978d3bc8` for the final safety controls. The unmodified build reproduced the frozen digest. The CSV's `matrix` and `safety` rows are separate; interrupted processes have no exit counters. No rejected algorithm qualified for repeated live 105-file writes. The original cold Gitea 1.26.4 timing miss and [same-runner evidence](https://github.com/ruitest2/action-gh-release-test/actions/runs/49087639391) still require a separate decision. No live GHES certification is claimed.
+
+<details>
+<summary>Exact master: 33 core cases and two policy controls</summary>
+
+- [e2e](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197580013)
+- [qualify-assets](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197855629)
+- [qualify-lookup](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197858974)
+- [qualify-metadata](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197872906)
+- [repro-append-body](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197583587)
+- [repro-assets-output](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197587547)
+- [repro-assets-output-windows](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197591348)
+- [repro-blocked-tag control_mode=blocked-tag](https://github.com/ruitest2/action-gh-release-test/actions/runs/49198039899)
+- [repro-blocked-tag control_mode=invalid-action-token](https://github.com/ruitest2/action-gh-release-test/actions/runs/49198043405)
+- [repro-body-too-long](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197594434)
+- [repro-brace-glob](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197597549)
+- [repro-dm-asset](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197600976)
+- [repro-dotfile](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197604011)
+- [repro-draft-false](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197607505)
+- [repro-empty-token](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197610767)
+- [repro-existing-draft draft_mode=keep](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197651651)
+- [repro-existing-draft draft_mode=publish](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197654924)
+- [repro-existing-release-ref-tag](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197613665)
+- [repro-finalize-race](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197616569)
+- [repro-gitea-overwrite gitea_version=1.24.7](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197663750)
+- [repro-gitea-overwrite gitea_version=1.26.4](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197666870)
+- [repro-home-tilde path_case=home-tilde](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197658255)
+- [repro-home-tilde path_case=working-directory](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197660908)
+- [repro-make-latest](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197425865)
+- [repro-many-files](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197619806)
+- [repro-omit-name](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197536869)
+- [repro-paren-asset](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197623278)
+- [repro-preserve-order](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197626651)
+- [repro-previous-tag-release-notes](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197629892)
+- [repro-race](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197633452)
+- [repro-release-discussion](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197637129)
+- [repro-target-commitish](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197639984)
+- [repro-unicode-asset](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197642843)
+- [repro-windows](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197645857)
+- [repro-windows-glob](https://github.com/ruitest2/action-gh-release-test/actions/runs/49197648504)
+
+</details>
+
 ## Live GitHub: 105-asset creation and replacement — December 13–14, 2026
 
 **NO-GO.** Creation passed. Full replacement failed both wall gates and the active-time gate, in both run orders. All ten workflows passed the state, download and cleanup checks. The performance scorer correctly exited 1; replay reproduced its output exactly. No upstream code or tags changed.
