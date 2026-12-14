@@ -52,3 +52,4 @@ jobs:
           node scripts/integrity.mjs "$PWD/action-under-test" "$ACTION_REF"
           node scripts/identity.mjs "$PWD/action-under-test" "$ACTION_REF"
           node scripts/publication.mjs "$PWD/action-under-test" "$ACTION_REF"
+          node scripts/admission.mjs "$PWD/action-under-test" "$ACTION_REF" --immutable-only
