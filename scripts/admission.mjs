@@ -58,7 +58,7 @@ async function invoke(origin, files, { observe, attach, inputs } = {}) {
   const text = await readFile(output, 'utf8');
   assert.ok(!log.includes(token) && !text.includes(token), 'credential appeared in action output');
   const errors = [...log.matchAll(/^::error(?: [^:]*)?::(.*)$/gm)].map(match => match[1]);
-  return { code, signal, text, errors };
+  return { code, signal, text, errors, unresolved:/unresolved replacement of original asset IDs/.test(log) };
 }
 
 function outputs(text) {
@@ -75,6 +75,7 @@ async function boundary(scenario, files, { status, immutable, skip, metadata, mi
   let origin, violation, lateDelete, first, timer;
   let starts = 0, peak = 0, confirmed = 0, uploads = 0, afterFailure = 0, afterBody = 0;
   let observed = false, complete = false, drained = 0, beforeBody = 0;
+  let failureAt, lastDeleteAt, bodyAt;
   const seed = ([id, name]) => ({ id, name, size: 1, state: 'uploaded', browser_download_url: `${origin}/download/${id}` });
   const release = () => ({ id: 71, tag_name: tag, name: tag, draft: !immutable, immutable: !!immutable,
     body: 'original notes', prerelease: false, target_commitish: 'main', html_url: `${origin}/release`,
@@ -105,6 +106,7 @@ async function boundary(scenario, files, { status, immutable, skip, metadata, mi
   function observe(event) {
     if (event === 'delete') {
       peak = Math.max(peak, ++starts - confirmed);
+      lastDeleteAt = performance.now();
       if (observed) afterFailure++;
       if (complete) afterBody++;
     } else if (event === 'upload') {
@@ -112,6 +114,7 @@ async function boundary(scenario, files, { status, immutable, skip, metadata, mi
       if (complete) drained++;
     } else if (event === (lost ? 'lost' : `headers:${status}`)) {
       observed = true;
+      failureAt = performance.now();
       for (const peer of pending) accept(peer);
     } else if (event === 'body:201') {
       confirmed++;
@@ -124,6 +127,7 @@ async function boundary(scenario, files, { status, immutable, skip, metadata, mi
       }
     } else if (event === `body:${status}`) {
       complete = true;
+      bodyAt = performance.now();
       beforeBody = confirmed;
       reply(lateDelete, 204);
     }
@@ -174,10 +178,11 @@ async function boundary(scenario, files, { status, immutable, skip, metadata, mi
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     origin = `http://127.0.0.1:${server.address().port}`;
-    const { code, signal, errors, text } = await invoke(origin, files, { observe, inputs: {
+    const { code, signal, errors, text, unresolved } = await invoke(origin, files, { observe, inputs: {
       ...(skip && { INPUT_OVERWRITE_FILES: 'false' }), ...(metadata && { INPUT_BODY: 'edited notes' }),
     } });
     console.log(JSON.stringify({ scenario, code, signal, errors, writes: writes.length, starts, peak, uploads,
+      unresolved, lastDeleteRelativeMs: lastDeleteAt-failureAt, errorBodyDelayMs: bodyAt-failureAt,
       afterFailure, afterBody, beforeBody, drained, confirmed, stored: committed.size, queued: files.length - starts }));
     if (violation) throw violation;
     assert.equal(signal, null, 'bundle did not settle');
@@ -197,6 +202,7 @@ async function boundary(scenario, files, { status, immutable, skip, metadata, mi
     if (lost) assert.match(errors[0], /fetch failed|other side closed|socket hang up|ECONNRESET/i);
     else assert.ok(errors[0].includes(message), 'lost the original provider error');
     assert.ok(observed && complete, 'missing client failure observation');
+    assert.ok(unresolved, 'missing recovery diagnostic');
     assert.equal(afterFailure, 0, 'new DELETE after client observed upload failure');
     assert.equal(afterBody, 0);
     assert.equal(peak, width);
@@ -238,6 +244,24 @@ async function queueControls() {
     assert.equal(state.downloaded, inputs.size);
     assert.equal(state.unchangedIds, 0);
   } finally { healthy.close(); }
+
+  for (const stress of ['late-digest','reject-wave']) {
+    const failed = await provider(dir, inputs, {kind:'replace', frontier:true, draft:true, ms:2, stress});
+    try {
+      const result = await invoke(failed.origin, small);
+      const state = await failed.inspect(undefined);
+      console.log(JSON.stringify({scenario:stress, ...state}));
+      assert.equal(result.code,1);
+      assert.equal(result.text,'');
+      assert.equal(result.unresolved,true);
+      assert.match(result.errors[0],stress==='late-digest' ? /SHA-256 mismatch/ : /rejected cohort/);
+      assert.equal(state.publications,0);
+      assert.equal(state.draft,true);
+      assert.ok(state.deleted>0 && state.deleted<=width);
+      assert.equal(state.missing+state.corrupt,state.deleted);
+      assert.equal(state.downloaded+state.missing,inputs.size);
+    } finally {failed.close();}
+  }
 
   // A per-invocation ceiling is not a cumulative loss bound. Keep the real
   // provider state, rotate the input order, and verify every surviving download.
