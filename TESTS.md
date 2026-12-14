@@ -32,11 +32,11 @@ node scripts/resources.mjs "$ABSOLUTE_ACTION_CHECKOUT" "$SHA"
 
 ## Performance gate
 
-Run before promotion, on a trusted idle host. Use separate clean checkouts, **absolute** paths, Node 24, and the full final upstream master SHA. Keep the original regressions reproducible: the v3.1.0 comparison pins both v3.0.6 and the initial preparation. When rolling forward the baselines, review both pins, capability assertions and fixture sizes together. Never relax thresholds after observing a candidate.
+Run before promotion, on a trusted idle host. Use separate clean checkouts, **absolute** paths, Node 24, and the full final upstream master SHA. The comparison pins v3.0.6 and the frozen pre-hardening master. Historical resource artifacts with the original eight-worker preparation can still be scored. When rolling forward the baselines, review both pins, capability assertions and fixture sizes together. Never relax thresholds after observing a candidate.
 
 ```bash
 stable=76df9a0d4636bcedaa4271df5a97749b18adabf5
-reference=29f7d8d3776b6e2cd9f5e2807e6e230f893b6f62
+reference=bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3
 node scripts/compare-resources.mjs "$STABLE_CHECKOUT" "$stable" "$REFERENCE_CHECKOUT" "$reference" \
   "$CANDIDATE_CHECKOUT" "$SHA" --out "$NEW_RESULTS_DIR"
 node scripts/compare-resources.mjs --summarize "$NEW_RESULTS_DIR"
@@ -47,6 +47,8 @@ gh workflow run compare-resources.yml -R ruitest2/action-gh-release-test --ref m
 - Compare each workload's median paired wall-time ratio to 1 plus twice stable median absolute deviation divided by its median (maximum 10% allowance). Report median, MAD, range and, for 20+ rounds, p95. Compare request counts and paired peak RSS (no more than the larger of 16 MiB or 10% extra). A repeatable throughput regression still warrants investigation even if startup offsets it. No averaging across workloads or choosing only passing runs.
 - `wallMs` includes child startup through exit, not fixture creation. Rates cover the window from first upload to last response, not the whole action. Verify submitted digests, inventory pages, IDs, output order, peak active requests, sockets, open asset handles and zero leaked handles. Never treat partial work as a speedup. The bounded build must complete the 64-descriptor case even if stable exhausts descriptors.
 - Exercise small files, sidecars at 20/120 ms, 100/500/1,000 assets, large binaries, mixed sizes, both ordered profiles, CPU duty cycling, V8 old-space pressure (not an RSS cap), descriptor pressure, 429, partial failure and a stalled response. A failed set must drain without publication or success outputs. A controlled stall is not proof of a transport deadline.
+
+Run `node scripts/resources.mjs "$CANDIDATE_CHECKOUT" "$SHA" --wildcard --expect-limit 96` for the supplementary 96/105/500/1,000-file `asset-*` lane; rotate all three roles for 20 rounds, omitting the limit on stable. Separately run `node scripts/replacement-lab/run.mjs compare "$STABLE_CHECKOUT" "$REFERENCE_CHECKOUT" "$CANDIDATE_CHECKOUT" "$SHA"` for five rotations of changed and mixed uploads, then kill and rerun controls. Keep the complete output on a fresh path. Do not score failed or incomplete transfers as fast successes.
 
 Run the live comparison separately from other testbed writers. Schedule outside the rolling hour of the standalone 105-file pagination check. Plan first; `--execute` uses testbed credentials and creates disposable fixtures. It is not a release command.
 
@@ -165,6 +167,8 @@ All names below denote files in [`.github/workflows/`](.github/workflows/). The 
 | Observations (opt-in, not a release gate) | Independent writers of ordinary and renamed assets | `repro-duplicate-asset` |
 
 `qualify-assets` seeds a prerelease with multiline Unicode notes and then updates its assets without resupplying the body. When the action declares lifecycle or body outputs, compare creation vs reuse, the tag and both returned bodies with the GitHub API on all three operating systems. Use the loopback suite for generated, appended, empty and oversized notes.
+
+Run `node scripts/identity.mjs "$CANDIDATE_CHECKOUT" "$SHA"`, `node scripts/publication.mjs "$CANDIDATE_CHECKOUT" "$SHA"` and `node scripts/admission.mjs "$CANDIDATE_CHECKOUT" "$SHA"` on the committed bundle. Require unique intended IDs, refusal before ambiguous writes, digest and identity checks before publishing drafts, no new DELETE after terminal headers and full draining of acknowledged deletions. Check surviving bytes and immutable skips. Separate original IDs deleted, unconfirmed outcomes, missing names and losses inherited from earlier runs. A limit of eight unresolved replacements does not bound cumulative loss.
 
 ### Same-name assets: acceptance vs observation
 

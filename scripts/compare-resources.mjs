@@ -11,8 +11,10 @@ import { parseArgs } from 'node:util';
 const roles = ['stable', 'reference', 'candidate'];
 export const pinned = {
   stable: '76df9a0d4636bcedaa4271df5a97749b18adabf5',
-  reference: '29f7d8d3776b6e2cd9f5e2807e6e230f893b6f62',
+  reference: 'bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3',
 };
+const historicalReference = '29f7d8d3776b6e2cd9f5e2807e6e230f893b6f62';
+const referenceLimit = sha => sha === historicalReference ? 8 : 96;
 export const counts = {
   small: 96, large: 20, preserve_order: 9, rate_limit: 32, partial_failure: 32,
   checksums_metadata: 96, large_streamed: 12, mixed: 32, high_latency: 96, limited_fds: 96,
@@ -22,13 +24,15 @@ export const counts = {
 const scenarios = Object.keys(counts);
 const faults = { rate_limit: 429, partial_failure: 422, stall: 422 };
 
-function validateManifest({ builds, limit, repeats }) {
+function validateManifest({ builds, limit, repeats }, replay = false) {
   assert.ok(Number.isSafeInteger(repeats) && repeats >= 5, 'need at least five complete rounds');
   assert.ok([16, 24, 32, 48, 64, 96].includes(limit), 'invalid candidate limit');
   for (const role of roles) {
     const { sha, bundleSha256 } = builds[role];
     assert.match(sha, /^[0-9a-f]{40}$/);
-    if (pinned[role]) assert.equal(sha, pinned[role], `wrong ${role} SHA`);
+    if (pinned[role] && !(replay && role === 'reference' && sha === historicalReference)) {
+      assert.equal(sha, pinned[role], `wrong ${role} SHA`);
+    }
     assert.match(bundleSha256, /^[0-9a-f]{64}$/);
   }
 }
@@ -107,9 +111,9 @@ function describe(rows) {
 }
 
 export function summarize(manifest, rounds) {
-  validateManifest(manifest);
+  validateManifest(manifest, true);
   assert.equal(rounds.length, manifest.repeats, 'incomplete rounds');
-  const limits = { stable: null, reference: 8, candidate: manifest.limit };
+  const limits = { stable: null, reference: referenceLimit(manifest.builds.reference.sha), candidate: manifest.limit };
   const samples = { stable: [], reference: [], candidate: [] };
   for (const round of rounds) for (const role of roles) {
     const rows = round[role];
@@ -161,7 +165,7 @@ function main() {
   if (review) {
     assert.ok(!positionals.length && Object.keys(values).length === 1, 'use --summarize DIR alone');
     manifest = load('manifest.json');
-    validateManifest(manifest);
+    validateManifest(manifest, true);
     const files = readdirSync(dir).filter(file => !['manifest.json', 'summary.json'].includes(file));
     assert.equal(files.length, manifest.repeats * roles.length, 'missing or extra observations');
   } else {
@@ -188,7 +192,7 @@ function main() {
       if (review) observations[role] = load(file);
       else {
         const args = [join(import.meta.dirname, 'resources.mjs'), positionals[2 * i], manifest.builds[role].sha, '--representative'];
-        if (role !== 'stable') args.push('--expect-limit', String(role === 'reference' ? 8 : manifest.limit));
+        if (role !== 'stable') args.push('--expect-limit', String(role === 'reference' ? referenceLimit(pinned.reference) : manifest.limit));
         const raw = execFileSync(process.execPath, args, { env, encoding: 'utf8' });
         save(file, raw);
         observations[role] = JSON.parse(raw);

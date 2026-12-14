@@ -26,7 +26,7 @@ function observeFiles() {
     if (error.code === 'EMFILE') socketEmfile++;
   });
   fs.open = async (path, ...args) => {
-    if (!inputs.has(basename(path))) return open(path, ...args);
+    if (!inputs.has(basename(path)) && !(inputs.has('asset-*') && basename(path).startsWith('asset-'))) return open(path, ...args);
     let handle;
     try {
       handle = await open(path, ...args);
@@ -232,7 +232,8 @@ async function measure(dir, bundle, limit, workload, stable, beforePublish) {
         HOME: dir, GITHUB_WORKSPACE: dir, GITHUB_OUTPUT: output, GITHUB_REPOSITORY: repo,
         GITHUB_REF: `refs/tags/${tag}`, GITHUB_SERVER_URL: origin, GITHUB_API_URL: origin,
         GITHUB_GRAPHQL_URL: `${origin}/graphql`, INPUT_TOKEN: 'synthetic-fixture', INPUT_TAG_NAME: tag,
-        INPUT_FILES: names.join('\n'), INPUT_FAIL_ON_UNMATCHED_FILES: 'true', INPUT_PRESERVE_ORDER: String(ordered),
+        INPUT_FILES: workload.wildcard ? 'asset-*' : names.join('\n'),
+        INPUT_FAIL_ON_UNMATCHED_FILES: 'true', INPUT_PRESERVE_ORDER: String(ordered),
       },
     });
     // Portable POSIX duty-cycle approximation, not CPU affinity. Include startup;
@@ -337,6 +338,7 @@ async function main() {
   assert.equal(process.versions.node.split('.')[0], '24', 'use Node 24');
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
     'expect-limit': { type: 'string' }, csv: { type: 'boolean' }, representative: { type: 'boolean' },
+    wildcard: { type: 'boolean' },
   } });
   assert.equal(positionals.length, 2, 'expected /absolute/action-checkout FULL_SHA');
   const [checkout, sha] = positionals;
@@ -344,7 +346,10 @@ async function main() {
   if (limit !== undefined) assert.ok([4, 8, 16, 24, 32, 48, 64, 96].includes(limit), 'unsupported concurrency limit');
   const bundleSha256 = await identify(checkout, sha);
   const beforePublish = (await fs.readFile(join(checkout,'action.yml'),'utf8')).includes('checked before publishing a draft');
-  const workloads = [
+  assert(!(values.wildcard && values.representative), 'run wildcard and representative lanes separately');
+  const workloads = values.wildcard ? [96,105,500,1000].map(count=>({
+    scenario:`wildcard_${count}`, count, sidecars:true, wildcard:true, latencyMs:count===96?120:20,
+  })) : [
     { scenario: 'small', count: 96, size: 16384 },
     { scenario: 'large', count: 20, size: 4 * 2 ** 20 },
     { scenario: 'preserve_order', count: 9, size: 16384, ordered: true },
