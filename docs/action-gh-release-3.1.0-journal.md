@@ -1,6 +1,57 @@
 # v3.1.0 pre-release qualification
 
-## Performance recovery — December 13, 2026
+## Live GitHub: 105-asset creation and replacement — December 13–14, 2026
+
+**NO-GO.** Creation passed. Full replacement failed both wall gates and the active-time gate, in both run orders. All ten workflows passed the state, download and cleanup checks. The performance scorer correctly exited 1; replay reproduced its output exactly. No upstream code or tags changed.
+
+Five alternating pairs on live GitHub, stable first in pairs 1, 3 and 5. Frozen revisions: stable `76df9a0d4636bcedaa4271df5a97749b18adabf5` and candidate `aa29aa0c8101f78575350c106ba845ed032368cc`. [Testbed #70](https://github.com/ruitest2/action-gh-release-test/pull/70) ran at `ddbd16cb7e81ac4b5fe19cf5f68a02d120d244ee`. Both bundle digests were bound to the committed action. The driver reconciled the first dispatch from its original run ID because the initial run metadata check stopped before collecting a complete receipt. No write was repeated.
+
+Each fresh testbed prerelease received 35 binaries, 35 JSON metadata files and 35 SHA-256 sidecars. The second call changed the bytes of every file at the same size and name. Each phase checked the release ID, paginated inventory and outputs, final URLs, provider digests and 105 serial downloads. Replacements required 105 new IDs, with no ID reuse. Download time is excluded from action execution.
+
+The [predeclared protocol](https://github.com/ruitest2/action-gh-release-test/blob/ddbd16cb7e81ac4b5fe19cf5f68a02d120d244ee/TESTS.md#frozen-v310-live-105-file-check) keeps more than an hour between samples and paces each bundle's real HTTP dispatcher at 64 writes per wave. Wall time includes the 61-second cooldown after each drained wave (one for creation, three for replacement). Active time excludes only measured quota waits. The relative gate applies independently to wall and active time, and the live absolute-delta gate applies to wall time. The HTTP latencies measure request creation to response headers, not time spent waiting at the harness quota gate. These are paced tests, not a claim about unpaced throughput.
+
+### Five-pair results
+
+Medians per build, maximum RSS and concurrent counts. API counts cover the action only. Latencies are milliseconds across 525 uploads per build per phase and 525 deletes per build during replacement. There are only five timings per phase per build, so no action p95 is reported.
+
+| Phase | Build | Wall (s) | Active (s) | Active MAD (s) | API calls | POST p50/p95 ms | DELETE p50/p95 ms | CPU ms | Peak RSS MiB | Peak files / HTTP |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| create | stable | 69.771 | 8.720 | 0.291 | 119 | 904.9 / 1074.8 | — | 629.7 | 107.9 | 105 / 55 |
+| create | candidate | 69.397 | 8.394 | 0.153 | 119 | 820.1 / 1037.1 | — | 753.5 | 107.5 | 8 / 55 |
+| replace | stable | 188.724 | 5.590 | 0.191 | 214 | 902.1 / 1106.1 | 560.3 / 673.9 | 902.1 | 108.6 | 105 / 64 |
+| replace | candidate | 200.730 | 17.722 | 0.677 | 214 | 691.5 / 858.7 | 394.2 / 502.2 | 776.9 | 96.6 | 8 / 8 |
+
+Paired differences and ratios use each matched pair, not ratios of the aggregate medians. Values after each slash are the limits fixed before dispatch.
+
+| Phase | Wall ratio Δ / limit | Live Δ / limit | Active ratio Δ / limit | Requests | Peak RSS |
+|---|---:|---:|---:|---|---|
+| create | -0.44% / 0.93% | -0.305 s / 1.000 s | -3.19% / 6.68% | Pass | Pass |
+| replace | 6.46% / 0.18% | 12.172 s / 1.000 s | 227.23% / 6.83% | Pass | Pass |
+
+All 105 old IDs changed within each release, the release ID remained the same, and all **2,100** downloads matched. There were no open asset handles, pending requests or active requests at exit. All ten run/attempt fixtures were removed; the final testbed release, draft and tag inventory matched the initial snapshot. The first-24 diagnostic was −1.03% for creation and +23.58% for replacement, not a substitute for the complete measurements.
+
+| Pair | Revision | Run | Create s (active) | Replace s (active) | Calls C/R | Peak handles C/R | RSS MiB C/R | Downloads |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| 1 | stable | [49124758838](https://github.com/ruitest2/action-gh-release-test/actions/runs/49124758838) | 69.244 (8.198) | 188.724 (5.590) | 119/214 | 105/105 | 107.2/107.7 | 210 |
+| 1 | candidate | [49131935268](https://github.com/ruitest2/action-gh-release-test/actions/runs/49131935268) | 68.938 (7.937) | 200.050 (17.044) | 119/214 | 8/8 | 106.3/96.2 | 210 |
+| 2 | candidate | [49139149515](https://github.com/ruitest2/action-gh-release-test/actions/runs/49139149515) | 69.422 (8.420) | 201.215 (18.209) | 119/214 | 8/8 | 107.5/96.4 | 210 |
+| 2 | stable | [49146371726](https://github.com/ruitest2/action-gh-release-test/actions/runs/49146371726) | 69.943 (8.892) | 188.417 (5.302) | 119/214 | 105/105 | 107.0/106.9 | 210 |
+| 3 | stable | [49153600950](https://github.com/ruitest2/action-gh-release-test/actions/runs/49153600950) | 69.771 (8.720) | 188.558 (5.399) | 119/214 | 105/105 | 107.9/108.6 | 210 |
+| 3 | candidate | [49160832577](https://github.com/ruitest2/action-gh-release-test/actions/runs/49160832577) | 69.755 (8.754) | 200.730 (17.722) | 119/214 | 8/8 | 103.9/96.3 | 210 |
+| 4 | candidate | [49168106623](https://github.com/ruitest2/action-gh-release-test/actions/runs/49168106623) | 69.243 (8.241) | 199.549 (16.544) | 119/214 | 8/8 | 107.3/96.6 | 210 |
+| 4 | stable | [49175272786](https://github.com/ruitest2/action-gh-release-test/actions/runs/49175272786) | 69.445 (8.429) | 189.129 (5.992) | 119/214 | 105/105 | 106.7/105.5 | 210 |
+| 5 | stable | [49182266167](https://github.com/ruitest2/action-gh-release-test/actions/runs/49182266167) | 70.132 (9.091) | 188.774 (5.635) | 119/214 | 105/105 | 106.9/107.9 | 210 |
+| 5 | candidate | [49189786606](https://github.com/ruitest2/action-gh-release-test/actions/runs/49189786606) | 69.397 (8.394) | 201.448 (18.441) | 119/214 | 8/8 | 103.2/96.4 | 210 |
+
+### Why replacement is a blocker
+
+The candidate was 10.42–12.80 seconds slower on every full replacement, even though it issued the same number of requests and individual POST and DELETE latencies were lower. [GitHub requires deletion before uploading a same-name replacement](https://docs.github.com/en/rest/releases/assets#upload-a-release-asset). The action keeps a slot from local preparation through the replacement receipt to bound the number of originals exposed to a failure. The paced baseline reached 64 active HTTP requests during replacement; the candidate reached eight.
+
+With the observed request durations, even perfect scheduling at eight slots has a median lower bound of **14.669 s** (sum of the 105 DELETE and 105 upload latencies for each run divided by eight, then median). This excludes setup and inventory time. It already exceeds stable's entire median active time of 5.590 s. This is a bound for these observations, not a prediction of unpaced latency. Raising the cap would weaken the previously tested failure bound; temporary uploads and renames would change the API and failure contract. Neither was adopted. No alternate SHA was introduced.
+
+The [cold Gitea 1.26.4 timing exception](#live-provider-measurements) still requires explicit maintainer acceptance. The [same-runner controls](https://github.com/ruitest2/action-gh-release-test/actions/runs/49087639391) passed but do not waive it. Accepting only the Gitea exception would not clear this replacement failure. Publication and tag movement remain separately gated.
+
+## Historical performance recovery — December 13, 2026
 
 **NO-GO pending explicit risk acceptance.** The action at `aa29aa0c8101f78575350c106ba845ed032368cc` passed the exact functional, integrity, failure, build, local and hosted loopback gates. The live comparison failed the cold Gitea 1.26.4 timing requirement. Same-runner controls found no action slowdown, but that does not turn the failed gate green. The single live 105-file measurement also remains inconclusive. Do not publish or move tags without separate explicit authorization.
 
