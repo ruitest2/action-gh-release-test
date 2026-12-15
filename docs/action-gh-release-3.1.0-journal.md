@@ -1,5 +1,83 @@
 # v3.1.0 pre-release qualification
 
+## Final v3.1.0 qualification — release held
+
+Exact candidate `5a36e001e7b9eb3028ec19a661393b97f050f7ac`, testbed `282305f1c331e8ff3c54d2379813b592e9c9161c`. Distribution SHA-256 `7d835dc71b530e3f4b027b86ac086ec9ed68ee9e711d1c97138fe929e13bf369`. Only [tests](https://github.com/softprops/action-gh-release/pull/919) and [compatibility and release guidance](https://github.com/softprops/action-gh-release/pull/920) changed since `b98ebead`. Source, action metadata, package, lockfile and distribution were identical. No publication or promotion authorized.
+
+- [Upstream CI](https://github.com/softprops/action-gh-release/actions/runs/49312783422) and [harness CI](https://github.com/ruitest2/action-gh-release-test/actions/runs/49313498229) passed. Clean install, formatting, type checks, two builds and checked-in bundle comparison passed. 363 tests; 95.43% branch coverage vs 90.58%. Zero known npm vulnerabilities, 88 verified registry signatures and 54 attestations. 66 Node and 26 Python tests passed in the harness.
+- Exact bundle: 24 transport cases plus the ambiguous POST control, 16 integrity, 16 identity, 23 publication, 13 admission and cancellation observations. 35/35 independent consumer cases below, all first attempts. No run-owned release, draft, tag or temporary policy remained in the reconciliation. Live GHES not available; no certification claimed. Independent publishers remain unsupported.
+
+| Case | Evidence | Case | Evidence |
+|---|---|---|---|
+| repro-make-latest  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314287014) | repro-omit-name  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314492171) |
+| e2e  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314647846) | repro-append-body  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314655537) |
+| repro-assets-output  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314661690) | repro-assets-output-windows  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314667563) |
+| repro-body-too-long  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314673491) | repro-brace-glob  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314680149) |
+| repro-dm-asset  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314686167) | repro-dotfile  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314693086) |
+| repro-empty-token  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314704796) | repro-existing-release-ref-tag  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314712401) |
+| repro-many-files  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314726992) | repro-previous-tag-release-notes  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314747092) |
+| repro-release-discussion  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314760002) | repro-target-commitish  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314766621) |
+| repro-unicode-asset  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314773525) | repro-existing-draft keep | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314792720) |
+| repro-draft-false  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314698973) | repro-paren-asset  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314733267) |
+| repro-preserve-order  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314740485) | repro-windows  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314779484) |
+| repro-windows-glob  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314786261) | repro-existing-draft publish | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314799012) |
+| repro-home-tilde home-tilde | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314806526) | repro-home-tilde working-directory | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314813806) |
+| repro-gitea-overwrite success 1.24.7 | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314819807) | repro-gitea-overwrite success 1.26.4 | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314825570) |
+| repro-finalize-race  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314719391) | repro-race  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49314753030) |
+| qualify-lookup  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49315183538) | qualify-metadata  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49315209757) |
+| qualify-assets  | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49315176144) | repro-blocked-tag blocked-tag | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49316477311) |
+| repro-blocked-tag invalid-action-token | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/49316484565) | — | — |
+
+### Unchanged workload gates
+
+[Hosted resources](https://github.com/ruitest2/action-gh-release-test/actions/runs/49313546322) passed all comparable gates; replay matched the artifact. Median stable → candidate wall ms: large streams 553 → 444, high latency 347 → 330, mixed sizes 299 → 258, strictly ordered 330 → 320, 1,000 files 817 → 609. Stable hit EMFILE at 64 descriptors; the candidate completed. All 20 wildcard rotations at 96/105/500/1,000 files passed the paired workload thresholds.
+
+The first five local ordered rounds **missed** by 0.40 percentage points (+4.72% vs +4.32% allowed), despite similar transfer spans. Adding 15 rotations to the same five, not replacing them, gave +0.80% wall against a 4.42% allowance, +0.20% transfer time, 14 calls each, one active upload and one source handle. On the full 20, p95 stable → candidate was 375 → 386 ms. No reproducible ordered regression.
+
+Do not conflate mixed **file sizes** with mixed **replacement and creation**. In the additional 105-name loopback control, replacing every other asset took 197 / 278 / 287 ms median (stable / frozen / candidate). Its +43.20% paired delta against stable exceeds the unchanged 3.75% allowance; +0.42% vs frozen does not offset it. Full replacement took 208 / 434 / 428 ms. No faster creation result offsets a mixed replacement failure.
+
+### Provider timing exception requested, not applied
+
+Retain the prior cold Gitea 1.24.7 miss (+2 s vs +1.1 s). Both versions passed the final functional tests. [Six fresh controlled rotations per version](https://github.com/ruitest2/action-gh-release-test/actions/runs/49313541463) passed creation and overwrite on both. Gitea 1.24.7 lifecycle passed too. Gitea 1.26.4 full lifecycle **failed** (+11.48% paired vs +10% allowed). Two of three slow pairs spent an extra 3.07 and 2.98 seconds in setup while both action phases were faster. One outlier also spent more time in the action and cleanup. Median paired lifecycle excluding setup improved 5.11%; create 2.249 → 2.241 s, overwrite 179 → 174 ms. This supports a setup-inclusive timing exception, not a waiver of functional failures, an unconditional attribution to runner variance or a change to the action timing gate.
+
+### Fresh single-wave pairs
+
+Five complete alternating pairs on separate run-owned fixtures, not bulk evidence. Each run verified 12 uploaded assets and 12 replacements by ID and downloaded bytes. All 10 receipts reported cleanup. Stable → final medians: creation 7.735 → 7.842 s (paired +1.89% vs +3.26% allowed); replacement 2.668 → 3.868 s (+44.98% vs +10% allowed, +1.200 s vs +1 s). Requests remained 25/27, peak source handles 12 → 8, RSS within allowance. A 12-file control does not establish the 105-file efficiency ratio.
+
+Stable runs: [1](https://github.com/ruitest2/action-gh-release-test/actions/runs/49328154810), [2](https://github.com/ruitest2/action-gh-release-test/actions/runs/49331477213), [3](https://github.com/ruitest2/action-gh-release-test/actions/runs/49332576614), [4](https://github.com/ruitest2/action-gh-release-test/actions/runs/49335916063), [5](https://github.com/ruitest2/action-gh-release-test/actions/runs/49337085611). Final runs: [1](https://github.com/ruitest2/action-gh-release-test/actions/runs/49329236357), [2](https://github.com/ruitest2/action-gh-release-test/actions/runs/49330337617), [3](https://github.com/ruitest2/action-gh-release-test/actions/runs/49333691795), [4](https://github.com/ruitest2/action-gh-release-test/actions/runs/49334800193), [5](https://github.com/ruitest2/action-gh-release-test/actions/runs/49338209447).
+
+### First 105-file series: failed stable control
+
+No pooling or retries against the same release. [Stable round 2](https://github.com/ruitest2/action-gh-release-test/actions/runs/49419397376) returned exit 1: 105 successful DELETEs, 104 upload 201s, one upload transport error without a response; 64 peak active requests, three pacing pauses and zero open handles at exit. The provider may have committed the unacknowledged upload. No HTTP 403/429/5xx was observed. This identifies the failure boundary, not a proven network cause for the older run without telemetry. Cleanup succeeded and independent release, draft and tag checks found nothing left. All complete timing receipts before the stop follow. The next measurement series uses entirely new fixtures and the same pins and rules. This failure stands.
+
+| Round | Build | Create active s | Replace active s | Replace wall s | Floor s (bounded) | Active / floor | Requests | Open handles |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | [stable](https://github.com/ruitest2/action-gh-release-test/actions/runs/49351599749) | 9.783 | 6.242 | 189.372 | — | — | 214 | 105 |
+| 1 | [candidate](https://github.com/ruitest2/action-gh-release-test/actions/runs/49365672150) | 12.520 | 23.693 | 206.704 | 20.013 | 1.184 | 214 | 8 |
+| 1 | [frozen](https://github.com/ruitest2/action-gh-release-test/actions/runs/49379696780) | 10.239 | 19.259 | 202.269 | 16.404 | 1.174 | 214 | 8 |
+| 2 | [frozen](https://github.com/ruitest2/action-gh-release-test/actions/runs/49393524243) | 10.315 | 19.509 | 202.518 | 16.685 | 1.169 | 214 | 8 |
+| 2 | [candidate](https://github.com/ruitest2/action-gh-release-test/actions/runs/49407060909) | 9.747 | 20.643 | 203.651 | 17.456 | 1.183 | 214 | 8 |
+
+### Independent confirmation series: failed candidate transport
+
+A second and final separately registered series used fresh run-owned fixtures, unchanged pacing, the same pins and the same acceptance rules. [Candidate round 2](https://github.com/ruitest2/action-gh-release-test/actions/runs/49468453203) failed during replacement. The trace showed 87 acknowledged DELETEs, 86 upload 201s, one upload transport failure, two pauses, peak eight active requests, zero pending or inflight and zero handles open at exit. No HTTP rejection was recorded. The action failed closed. An unknown outcome is not a confirmed missing file or a confirmed successful upload. The original mutation was not replayed. The workflow and independent readbacks confirmed cleanup. This does not establish the root cause of the transport interruption. No remaining sample was dispatched after this failure.
+
+| Round | Build | Create active s | Replace active s | Replace wall s | Floor s (bounded) | Active / floor | Requests | Open handles |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | [stable](https://github.com/ruitest2/action-gh-release-test/actions/runs/49430444165) | 10.821 | 6.243 | 189.382 | — | — | 214 | 105 |
+| 1 | [candidate](https://github.com/ruitest2/action-gh-release-test/actions/runs/49440730303) | 7.642 | 17.232 | 200.239 | 14.455 | 1.192 | 214 | 8 |
+| 1 | [frozen](https://github.com/ruitest2/action-gh-release-test/actions/runs/49450236108) | 7.857 | 17.803 | 200.810 | 14.911 | 1.194 | 214 | 8 |
+| 2 | [frozen](https://github.com/ruitest2/action-gh-release-test/actions/runs/49459379374) | 9.224 | 20.738 | 203.750 | 16.959 | 1.223 | 214 | 8 |
+
+### Disposition — no promotion
+
+Both ledgers fail validation as incomplete (five full triplets required). No cross-series pairing or substitution. The first complete triplet in each series was 23.693 vs 6.242 s and 17.232 vs 6.243 s active replacement, respectively. The same 214 requests were observed on each complete replacement. Median proposal checks cannot be certified from partial ledgers.
+
+- **Original stable policy: NO-GO.** Changed-content replacement does not achieve stable throughput. Preserve the earlier five-pair failure. Fresh creation is verified in functional, hosted resource and single-wave lanes but the full live comparison is incomplete.
+- **Proposed replacement-only policy: not qualified.** The three completed candidate observations were 1.184×, 1.183× and 1.192× their own service floors (sum of DELETE and upload POST request-to-header intervals divided by eight, excluding explicit idle pacing). Each is below the proposed 1.25× threshold. Active deltas versus the matched frozen runs were +23.0%, +5.8% and −3.2%; no five-pair verdict. The mixed replacement case is outside the proposed exception, and the unconfirmed upload prevents a functional pass regardless of timing.
+- **Next decision:** retain the hold. No approval for the timing exception, mixed replacement regression, incomplete qualification or publication is inferred. Require an approved, safe qualification plan for interrupted writes before another live attempt. A retry of the same upload or a silent reduction in sample count is not a fix. No live GHES certification. Keep `skip_unchanged_files` and `replacement_concurrency` deferred.
+- **Fallback:** [3.0.7 #918](https://github.com/softprops/action-gh-release/pull/918) remains separate at `f39143ca084eece81cffc8557e988d388ba44e57`, descended only from v3.0.6. [Candidate checks](https://github.com/ruitest2/action-gh-release-test/actions/runs/49312230687) passed, as did 227 local tests and 16 identity cases. It is not a published or independently release-certified patch. Prefer 3.1.0 if it clears promptly; if not, complete the patch-specific gate before considering publication. Do not move `v3` on the basis of this record.
+
 ## Correctness recovery — December 14, 2026
 
 **NO-GO.** Upstream `b98ebead2a30fbc378a4972d25146e1605fbbc3b`, testbed `d975a04546786b6ce84dcb98d54b3201f5b967db`, Node 24, committed distribution SHA-256 `7d835dc71b530e3f4b027b86ac086ec9ed68ee9e711d1c97138fe929e13bf369`. No release or tag promotion. Stable is v3.0.6 `76df9a0d4636bcedaa4271df5a97749b18adabf5`; reference is frozen `bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3`.
