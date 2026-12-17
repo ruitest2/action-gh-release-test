@@ -51,6 +51,13 @@ async function measure(phase, github, context) {
   if (child.status !== 0) {
     // Never log the child's stdout, error, environment or raw trace.
     console.log('LIVE105_FAILURE ' + JSON.stringify({phase, status:child.status, ...failureSummary(trace)}));
+    // Read-only: classify every expected name before the cleanup step deletes the fixture.
+    try {
+      console.log('LIVE105_RECONCILE ' + JSON.stringify(await fixtures.reconcile(phase, github, context)));
+    } catch (error) {
+      console.log('LIVE105_RECONCILE_ERROR ' + JSON.stringify({message: error instanceof assert.AssertionError ||
+        /^GitHub request failed \((\d{3}|transport)\)$|^asset download failed$/.test(error?.message) ? error.message : 'unexpected'}));
+    }
   }
   assert.equal(child.status, 0, `action failed during ${phase}; do not repeat the write`);
   const stats = JSON.parse(readFileSync(trace));
@@ -90,6 +97,20 @@ function failureSummary(trace) {
       result.responses[key]=count;
     }
   }
+  const label = (value, pattern) => typeof value === 'string' && pattern.test(value) ? value : undefined;
+  const number = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  if (Array.isArray(stats?.transports)) result.transports = stats.transports.slice(0, 8).map(item => ({
+    kind: label(item?.kind, /^(upload|delete|other)$/) ?? 'other',
+    name: label(item?.name, /^[A-Za-z]{1,40}Error$/) ?? 'Other',
+    codes: Array.isArray(item?.codes) ? item.codes.filter(code => label(code, /^(UND_ERR_[A-Z_]{1,40}|E[A-Z]{2,20})$/)).slice(0, 4) : [],
+    origin: label(item?.origin, /^(api|uploads|other|unknown|unsent)$/) ?? 'other',
+    headersSent: item?.headersSent === true, bodySent: item?.bodySent === true,
+    ...Object.fromEntries(['elapsedMs','afterBodyMs','wave','sinceWaveMs','socketId','socketUses','socketIdleMs','inflight']
+      .map(field => [field, number(item?.[field])])),
+  }));
+  if (stats?.connections && typeof stats.connections === 'object') result.connections = Object.fromEntries(
+    Object.entries(stats.connections).filter(([key, value]) => /^(api|uploads|other)$/.test(key) && number(value) !== null));
+  if (number(stats?.sockets) !== null) result.sockets = stats.sockets;
   return result;
 }
 

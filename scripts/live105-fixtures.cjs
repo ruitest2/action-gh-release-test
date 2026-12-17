@@ -204,6 +204,56 @@ async function inspect(phase, github, context) {
   return {releaseId, verified: records.length, manifestSha256: hash(JSON.stringify(records))};
 }
 
+// Read-only inventory after a failed action, before cleanup. Never retry,
+// delete, rename or upload. Original assets keep their create-phase bytes.
+async function reconcile(phase, github, context) {
+  const tag = runTag(context);
+  await checkRef(github, context, tag, 'owned');
+  const release = await ownedRelease(github, context, tag, true);
+  if (!release) return {phase, release: 'absent'};
+  const files = payloads(phase);
+  const originals = phase === 'replace' ? payloads('create') : new Map();
+  let prior = new Set();
+  if (phase === 'replace') {
+    const state = json(fs.readFileSync(temp(`${tag}.ids.json`), 'utf8'));
+    assert.ok(state.releaseId === release.id && Array.isArray(state.ids), 'release ID changed');
+    prior = new Set(state.ids);
+  }
+  const assets = await api(github.paginate(github.rest.repos.listReleaseAssets,
+    {...context.repo, release_id: release.id, per_page: 100}));
+  const byName = new Map();
+  let unexpected = 0, duplicates = 0;
+  for (const asset of assets) {
+    if (!files.has(asset.name)) unexpected++;
+    else if (byName.has(asset.name)) duplicates++;
+    else byName.set(asset.name, asset);
+  }
+  const {token} = await api(github.auth());
+  const missing = [], mismatched = [];
+  let replaced = 0, original = 0, downloads = 0;
+  for (const name of [...files.keys()].sort()) {
+    const asset = byName.get(name);
+    if (!asset) {
+      missing.push(name);
+      continue;
+    }
+    const kept = prior.has(asset.id);
+    const bytes = (kept ? originals : files).get(name);
+    let valid = validId(asset.id) && asset.state === 'uploaded' && asset.size === bytes.length &&
+      asset.digest === `sha256:${hash(bytes)}`;
+    if (valid) {
+      valid = bytes.equals(await download(`https://api.github.com/repos/${repo}/releases/assets/${asset.id}`, token));
+      downloads++;
+    }
+    if (!valid) mismatched.push({name, id: validId(asset.id) ? asset.id : null, original: kept});
+    else if (kept) original++;
+    else replaced++;
+  }
+  return {phase, release: release.draft ? 'draft' : 'published', expected: files.size, total: assets.length,
+    replaced, original, missing: missing.length, missingNames: missing.slice(0, 16), mismatched: mismatched.slice(0, 16),
+    unexpected, duplicates, downloads};
+}
+
 async function cleanup(github, context) {
   const tag = runTag(context);
   await checkRef(github, context, tag, 'owned');
@@ -223,4 +273,4 @@ async function cleanup(github, context) {
   assert.ok(!(await api(matchingReleases(github, context.repo, tag))).length, 'release still present');
 }
 
-module.exports = {revisions, count, reserve, prepare, inspect, cleanup};
+module.exports = {revisions, count, reserve, prepare, inspect, reconcile, cleanup};
