@@ -4,7 +4,7 @@ const {createHash} = require('node:crypto');
 const fs = require('node:fs');
 const {tmpdir} = require('node:os');
 const {join} = require('node:path');
-const {reserve, prepare, inspect, cleanup} = require('./live105-fixtures.cjs');
+const {reserve, prepare, inspect, reconcile, cleanup} = require('./live105-fixtures.cjs');
 
 const context = {repo: {owner: 'ruitest2', repo: 'action-gh-release-test'}, runId: 47, sha: 'a'.repeat(40)};
 const repo = 'ruitest2/action-gh-release-test';
@@ -68,6 +68,7 @@ function fixture(t, stable = false, single = false) {
   f.reserve = () => reserve(github, context);
   f.inspect = phase => inspect(phase, github, context);
   f.cleanup = () => cleanup(github, context);
+  f.reconcile = phase => reconcile(phase, github, context);
   f.publish = phase => {
     prepare(phase);
     releases.set(release.id, release);
@@ -131,6 +132,38 @@ test('candidate verifies every byte and changes every ID without changing filena
   await f.cleanup();
   assert.deepEqual([...f.refs.keys()], ['tags/other']);
   assert.deepEqual([...f.releases.keys()], [1]);
+});
+
+test.describe('a failed replacement is reconciled read-only before cleanup', () => {
+  for (const commit of ['before', 'after']) test(`upload interrupted ${commit} provider commit`, async t => {
+    const f = fixture(t);
+    await f.reserve();
+    f.publish('create');
+    await f.inspect('create');
+    const originals = f.assets, originalBytes = f.bytes;
+    f.publish('replace');
+    const replaced = f.assets;
+    for (const [id, bytes] of originalBytes) f.bytes.set(id, bytes);
+    // 10 committed, the interrupted one, then unattempted originals.
+    const lost = replaced[10].name;
+    f.assets = [...replaced.slice(0, commit === 'after' ? 11 : 10), ...originals.slice(11)];
+    const refs = [...f.refs], releases = [...f.releases.keys()];
+    f.reads = [];
+    assert.deepEqual(await f.reconcile('replace'), {phase: 'replace', release: 'published', expected: 105,
+      total: commit === 'after' ? 105 : 104, replaced: commit === 'after' ? 11 : 10, original: 94,
+      missing: commit === 'after' ? 0 : 1, missingNames: commit === 'after' ? [] : [lost], mismatched: [],
+      unexpected: 0, duplicates: 0, downloads: commit === 'after' ? 105 : 104});
+    assert.equal(f.reads.length, commit === 'after' ? 105 : 104);
+    assert.deepEqual([...f.refs], refs);
+    assert.deepEqual([...f.releases.keys()], releases);
+    // A committed upload with wrong bytes is reported, never accepted as a replacement.
+    f.bytes.set(replaced[0].id, Buffer.from('corrupt'));
+    f.release.draft = true;
+    const result = await f.reconcile('replace');
+    assert.deepEqual(result.mismatched, [{name: replaced[0].name, id: replaced[0].id, original: false}]);
+    assert.equal(result.release, 'draft');
+    await f.cleanup();
+  });
 });
 
 test('stable requires exact receipts and readback past the first page, not lifecycle outputs', async t => {
