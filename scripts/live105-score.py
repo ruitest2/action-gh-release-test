@@ -9,7 +9,7 @@ import sys
 BUILDS = {
     'stable': dict(sha='76df9a0d4636bcedaa4271df5a97749b18adabf5',
                    bundleSha256='e83ecc7d564bff536a2fd9f7fe971838ec453f3c5732f25344b013b2c5807eba'),
-    'candidate': dict(sha='5a36e001e7b9eb3028ec19a661393b97f050f7ac',
+    'candidate': dict(sha='b8fc24e13ab96efed5a0dd7ec0e96411a26065e3',
                       bundleSha256='7d835dc71b530e3f4b027b86ac086ec9ed68ee9e711d1c97138fe929e13bf369'),
 }
 # Offline replay only. A single ledger must use a single pinned pair.

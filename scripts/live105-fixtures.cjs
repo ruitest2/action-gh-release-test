@@ -9,7 +9,7 @@ const repo = 'ruitest2/action-gh-release-test';
 const revisions = {
   stable: ['76df9a0d4636bcedaa4271df5a97749b18adabf5', 'e83ecc7d564bff536a2fd9f7fe971838ec453f3c5732f25344b013b2c5807eba'],
   frozen: ['bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3', 'cedfe7bf540916fdcabb823cdf757dc8b4eef3e343f03d6e5bda7d16f277699a'],
-  candidate: ['5a36e001e7b9eb3028ec19a661393b97f050f7ac', '7d835dc71b530e3f4b027b86ac086ec9ed68ee9e711d1c97138fe929e13bf369'],
+  candidate: ['b8fc24e13ab96efed5a0dd7ec0e96411a26065e3', '7d835dc71b530e3f4b027b86ac086ec9ed68ee9e711d1c97138fe929e13bf369'],
 };
 const [stable] = revisions.stable;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
