@@ -1,5 +1,34 @@
 # v3.1.0 pre-release qualification
 
+## Interrupted uploads and preregistered bulk series — December 15, 2026
+
+### What the two interrupted runs established
+
+[Stable 49419397376](https://github.com/ruitest2/action-gh-release-test/actions/runs/49419397376) and [candidate 49468453203](https://github.com/ruitest2/action-gh-release-test/actions/runs/49468453203) each recorded exactly one upload POST ending without an HTTP status (`upload:transport`). No 403/429/5xx, no pending or in-flight request at exit, zero open payload handles. Stable failed in its fourth 64-write wave after three 61-second pauses with 64 concurrent requests; the candidate in its third wave after two pauses with eight. The child output was intentionally discarded, so those runs contain **no error code, socket or body-progress data**, and the fixtures were deleted before anyone read the inventory. Cause is not established: stale-socket reuse, harness pacing, and provider resets remain unattributed. Both incidents are excluded from scoring; neither is pooled with later samples.
+
+Undici 6.29.1 (bundled) closes idle keep-alive sockets after 4 s unless the server hints otherwise, so the 61-second pause alone cannot reuse a stale socket. The harness gate queues writes before Undici creates a request, so a queued request holds no socket. Telemetry must decide the remaining hypotheses.
+
+### Changes before any further live write
+
+- [#91](https://github.com/ruitest2/action-gh-release-test/pull/91): each transport failure logs allowlisted Undici/errno codes, error class, origin label, header/body progress, timing within the request, after the body and within the 61-second wave, and socket reuse count and idle time. Before cleanup, a read-only reconciliation classifies every expected name (replaced, original, missing, mismatched) with digests and downloaded bytes. Tests cover uploads interrupted before and after provider commit, and a real Undici socket reset in a child process.
+- [softprops#921](https://github.com/softprops/action-gh-release/pull/921): the action fails closed for both commit points: one DELETE and one POST, no replay, no deletion of a possibly committed replacement, later replacements suspended, original ID reported unresolved. Tests only; `dist/index.js` unchanged (`7d835dc7…`).
+- [#92](https://github.com/ruitest2/action-gh-release-test/pull/92) pins candidate `b8fc24e13ab96efed5a0dd7ec0e96411a26065e3` (master after #921). Its PR CI had not reported when it merged; [post-merge CI](https://github.com/ruitest2/action-gh-release-test/actions/runs/49974500397) passed.
+
+Exact-SHA consumer matrix on `b8fc24e`: **35/35 passed on first attempt** (33 core, both tag-policy controls, Linux/macOS/Windows, Gitea 1.24.7 and 1.26.4), harness `8fa31755`, 9 owned fixture releases removed and verified. Example receipts: [qualify-assets](https://github.com/ruitest2/action-gh-release-test/actions/runs/49975258339), [repro-many-files](https://github.com/ruitest2/action-gh-release-test/actions/runs/49974989581), [blocked-tag](https://github.com/ruitest2/action-gh-release-test/actions/runs/49975474110).
+
+### Mixed creation/replacement (local loopback, 20 paired rotations)
+
+| Workload | v3.0.6 | Frozen | `b8fc24e` | Paired vs v3.0.6 | Paired vs frozen |
+|---|---:|---:|---:|---:|---:|
+| 105 replaced | 303 ms | 494 ms | 493 ms | 1.629× | 0.988× |
+| 105 mixed (53 replaced, 52 new) | 291 ms | 347 ms | 345 ms | 1.168× | 1.008× |
+
+A prototype separating the eight file-handle leases from the eight replacement-exposure leases let new files run beside replacements (peak active 15 → 36) but did not change mixed wall time (354 vs 359 ms, 5 rotations). The mixed cost is the 53-replacement chain under the exposure bound, the same mechanism as full replacement. The prototype was not adopted. (It did keep a rerun's missing names from accumulating in the lab's kill-after-eight-deletes fixture, 8/8/8 vs 8/16/24; that recovery-ordering effect is recorded, not claimed as a release property.)
+
+### Preregistered five-triplet series (fixed before dispatch)
+
+`python3 -B scripts/live105.py --with-frozen --execute NEW_DIRECTORY` from testbed main containing this entry. Pins: stable `76df9a0d4636bcedaa4271df5a97749b18adabf5`, frozen `bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3`, candidate `b8fc24e13ab96efed5a0dd7ec0e96411a26065e3`; order printed by the script (pair 1 stable, candidate, frozen; even pairs reversed). Unchanged pacing (64 writes, 61-second waves, one hour between bulk jobs), workloads, fixture isolation and scorer. Every attempt is recorded. On the first failed or ambiguous run the series stops; the failed run is reconciled from its own receipt and is never redispatched, pooled with another series, or replaced. Scoring: `scripts/live105-score.py` original verdict unchanged; the proposed result separately requires original creation gates, replacement versus frozen with the same comparisons, and median candidate active time at most 1.25× its per-run `(sum(DELETE) + sum(upload POST)) / 8` floor. Neither result waives the other or any functional gate.
+
 ## Final v3.1.0 qualification — release held
 
 Exact candidate `5a36e001e7b9eb3028ec19a661393b97f050f7ac`, testbed `282305f1c331e8ff3c54d2379813b592e9c9161c`. Distribution SHA-256 `7d835dc71b530e3f4b027b86ac086ec9ed68ee9e711d1c97138fe929e13bf369`. Only [tests](https://github.com/softprops/action-gh-release/pull/919) and [compatibility and release guidance](https://github.com/softprops/action-gh-release/pull/920) changed since `b98ebead`. Source, action metadata, package, lockfile and distribution were identical. No publication or promotion authorized.
