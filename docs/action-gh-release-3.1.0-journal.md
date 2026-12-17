@@ -1,5 +1,29 @@
 # v3.1.0 pre-release qualification
 
+## Preregistered bulk series — complete, December 16–17, 2026
+
+All 15 preregistered runs (harness `e639e8ce`, candidate `b8fc24e13ab96efed5a0dd7ec0e96411a26065e3`) completed on the first attempt, in the registered order, with no failed, ambiguous or replaced run. Every run verified 105 created and 105 replaced assets by ID, digest and downloaded bytes (3,150 per build), passed the action-output checks, and removed its own release and tag; an independent check found none of the 15 fixture tags or releases remaining. No `upload:transport` or other transport failure occurred in about 3,200 paced writes, so the two earlier interruptions did not recur and their cause remains unattributed. The new telemetry and read-only reconciliation stay in place.
+
+| Pair | v3.0.6 create / replace s | Candidate create / replace s | Frozen create / replace s |
+|---|---|---|---|
+| 1 | [8.93 / 5.34](https://github.com/ruitest2/action-gh-release-test/actions/runs/49976150010) | [9.18 / 20.33](https://github.com/ruitest2/action-gh-release-test/actions/runs/49985275532) | [9.20 / 20.75](https://github.com/ruitest2/action-gh-release-test/actions/runs/49994887898) |
+| 2 | [9.03 / 6.32](https://github.com/ruitest2/action-gh-release-test/actions/runs/50028626030) | [9.00 / 18.44](https://github.com/ruitest2/action-gh-release-test/actions/runs/50016371061) | [8.85 / 19.90](https://github.com/ruitest2/action-gh-release-test/actions/runs/50005041874) |
+| 3 | [8.10 / 5.36](https://github.com/ruitest2/action-gh-release-test/actions/runs/50040764975) | [9.10 / 22.11](https://github.com/ruitest2/action-gh-release-test/actions/runs/50052672364) | [10.99 / 21.32](https://github.com/ruitest2/action-gh-release-test/actions/runs/50074099317) |
+| 4 | [10.10 / 6.81](https://github.com/ruitest2/action-gh-release-test/actions/runs/50117560859) | [9.05 / 21.95](https://github.com/ruitest2/action-gh-release-test/actions/runs/50103124067) | [9.19 / 19.82](https://github.com/ruitest2/action-gh-release-test/actions/runs/50088672505) |
+| 5 | [8.89 / 5.60](https://github.com/ruitest2/action-gh-release-test/actions/runs/50132694916) | [8.20 / 18.69](https://github.com/ruitest2/action-gh-release-test/actions/runs/50146330634) | [8.35 / 20.41](https://github.com/ruitest2/action-gh-release-test/actions/runs/50159577041) |
+
+Active seconds exclude measured pacing idle. Requests were 214 per replacement for every build; peak concurrent requests 64 / 8 / 8; peak payload handles 105 / 8 / 8; peak RSS 108.4 / 101.7 / 100.5 MiB.
+
+**Original policy (unchanged scorer, exit 1): FAIL.** Creation passes every gate (paired wall 0.999× vs 1.002× allowed, −45 ms delta, active 0.997× vs 1.021×, RSS and requests pass). Replacement fails: wall 1.079× (limit 1.003×), +14.9 s (limit 1 s), active 3.34× (limit 1.09×).
+
+**Proposed safety-aware policy: PASS.** Creation gates as above. Replacement versus frozen passes every paired gate (wall 0.998×, −0.4 s, active 0.98×, RSS, requests). Candidate active time over its eight-slot service floor: 1.214, 1.202, 1.202, 1.220, 1.156, median **1.202** (limit 1.25, every pair under 1.25). Median floor 16.7 s from the measured DELETE and upload latencies.
+
+User-visible cost: replacing 105 small assets takes about 15 s more active time than v3.0.6 (20.3 s vs 5.6 s; 203 s vs 189 s wall including GitHub pacing). In exchange, at most eight originals are exposed at once instead of all 105, eight file handles instead of 105, and eight concurrent requests instead of 64. Creation and streamed uploads are unchanged or faster.
+
+**Gitea:** [same-runner run 49975619290](https://github.com/ruitest2/action-gh-release-test/actions/runs/49975619290): create and overwrite pass on both versions; lifecycle excluding container setup −1.0% (1.24.7) and +0.6% (1.26.4). The setup-inclusive lifecycle failed on 1.24.7 (+20%) after failing on 1.26.4 in the previous run; setup alone varied −51% to +80% per pair. That exception still needs explicit acceptance.
+
+**Status:** both policy results stand. Release remains on hold until maintainers accept the proposed replacement policy and the Gitea setup-time exception.
+
 ## Interrupted uploads and preregistered bulk series — December 15, 2026
 
 ### What the two interrupted runs established
