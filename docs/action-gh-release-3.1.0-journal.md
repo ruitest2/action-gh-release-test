@@ -1,8 +1,36 @@
 # v3.1.0 pre-release qualification
 
+## Release — December 19, 2026
+
+**Published.** Maintainers approved, on December 19, 2026: (1) the safety-aware replacement performance policy, including the documented full and mixed replacement tradeoffs, with the eight-slot bound preserved; (2) the Gitea timing exception, gating on the action's own create and overwrite steps and keeping container-startup-inclusive lifecycle timing as a diagnostic. They accepted this qualification record and authorized publication and promotion of `v3`. The original v3.0.6 replacement gate result (FAIL) is unchanged and remains recorded below; it was accepted, not waived.
+
+| Item | Value |
+|---|---|
+| Release | [v3.1.0](https://github.com/softprops/action-gh-release/releases/tag/v3.1.0), latest, not draft or prerelease |
+| Commit | `b8fc24e13ab96efed5a0dd7ec0e96411a26065e3` (qualified master; `dist/index.js` SHA-256 `7d835dc71b530e3f4b027b86ac086ec9ed68ee9e711d1c97138fe929e13bf369`) |
+| `v3.1.0` | annotated tag object `20c2566187adce5203f00f6cb75b30519b75368d`; [tag CI](https://github.com/softprops/action-gh-release/actions/runs/50521880632) passed before promotion |
+| `v3` | `2a726e94…` (→ v3.0.6) replaced by annotated object `aa9b70174f03a7f4ac043d379809f662e5231d03` via `npm run updatetag` with that exact lease; [tag CI](https://github.com/softprops/action-gh-release/actions/runs/50521993442) passed |
+| Other tags | Unchanged: the full inventory, with only `v3` restored to its prior object and `v3.1.0` removed, hashes to the pre-release `e323a42a…`. `v2` still `3bb12739…`. |
+
+Post-release consumer verification (testbed `62bb10ed`, every run's action checkout at `b8fc24e`):
+
+| Workflow | `v3.1.0` | `v3` |
+|---|---|---|
+| e2e smoke | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/50522130244) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/50522133096) |
+| repro-many-files | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/50522232938) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/50522274567) |
+| repro-preserve-order | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/50522239211) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/50522282242) |
+| repro-dotfile | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/50522245463) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/50522289771) |
+| repro-unicode-asset | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/50522251339) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/50522297031) |
+| repro-brace-glob | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/50522258922) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/50522303945) |
+| repro-windows-glob | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/50522267121) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/50522310943) |
+
+Twelve runs removed their own fixtures. The two `repro-dotfile` runs retain theirs by design; `qualify.clean_retained` removed `v741.50522245463.11` and `v741.50522289771.11` and verified the releases and tags absent. No fixture from these 14 runs remains.
+
+The v3.0.7 fallback [#918](https://github.com/softprops/action-gh-release/pull/918) was closed without merging as superseded; `maintenance/3.0.x` is unchanged and no `v3.0.7` tag exists. Unrelated maintenance: [#96](https://github.com/ruitest2/action-gh-release-test/pull/96) pins Node 24 for local testbed runs; the previously failing `compare-resources.test.cjs` replay test was a Node 22 host running a Node-24-only script.
+
 ## Preregistered bulk series — complete, December 16–17, 2026
 
-All 15 preregistered runs (harness `e639e8ce`, candidate `b8fc24e13ab96efed5a0dd7ec0e96411a26065e3`) completed on the first attempt, in the registered order, with no failed, ambiguous or replaced run. Every run verified 105 created and 105 replaced assets by ID, digest and downloaded bytes (3,150 per build), passed the action-output checks, and removed its own release and tag; an independent check found none of the 15 fixture tags or releases remaining. No `upload:transport` or other transport failure occurred in about 3,200 paced writes, so the two earlier interruptions did not recur and their cause remains unattributed. The new telemetry and read-only reconciliation stay in place.
+All 15 preregistered runs (harness `e639e8ce`, candidate `b8fc24e13ab96efed5a0dd7ec0e96411a26065e3`) completed on the first attempt, in the registered order, with no failed, ambiguous or replaced run. Every run verified 105 created and 105 replaced assets by ID, digest and downloaded bytes (1,050 per build, 3,150 overall), passed the action-output checks, and removed its own release and tag; an independent check found none of the 15 fixture tags or releases remaining. No `upload:transport` or other transport failure occurred in 4,725 paced asset writes (1,575 each of creation uploads, deletions and replacement uploads), so the two earlier interruptions did not recur and their cause remains unattributed. The new telemetry and read-only reconciliation stay in place.
 
 | Pair | v3.0.6 create / replace s | Candidate create / replace s | Frozen create / replace s |
 |---|---|---|---|
@@ -20,9 +48,9 @@ Active seconds exclude measured pacing idle. Requests were 214 per replacement f
 
 User-visible cost: replacing 105 small assets takes about 15 s more active time than v3.0.6 (20.3 s vs 5.6 s; 203 s vs 189 s wall including GitHub pacing). In exchange, at most eight originals are exposed at once instead of all 105, eight file handles instead of 105, and eight concurrent requests instead of 64. Creation and streamed uploads are unchanged or faster.
 
-**Gitea:** [same-runner run 49975619290](https://github.com/ruitest2/action-gh-release-test/actions/runs/49975619290): create and overwrite pass on both versions; lifecycle excluding container setup −1.0% (1.24.7) and +0.6% (1.26.4). The setup-inclusive lifecycle failed on 1.24.7 (+20%) after failing on 1.26.4 in the previous run; setup alone varied −51% to +80% per pair. That exception still needs explicit acceptance.
+**Gitea:** [same-runner run 49975619290](https://github.com/ruitest2/action-gh-release-test/actions/runs/49975619290): create and overwrite pass on both versions; lifecycle excluding container setup −1.0% (1.24.7) and +0.6% (1.26.4). The setup-inclusive lifecycle failed on 1.24.7 (+20%) after failing on 1.26.4 in the previous run; setup alone varied −51% to +80% per pair. The exception was accepted on December 19, 2026.
 
-**Status:** both policy results stand. Release remains on hold until maintainers accept the proposed replacement policy and the Gitea setup-time exception.
+**Status (at the time):** both policy results stand. Release was held until maintainers accepted the proposed replacement policy and the Gitea setup-time exception; both were approved on December 19, 2026 (see Release).
 
 ## Interrupted uploads and preregistered bulk series — December 15, 2026
 
