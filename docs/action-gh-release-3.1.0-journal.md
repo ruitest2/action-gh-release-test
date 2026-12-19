@@ -30,6 +30,8 @@ The v3.0.7 fallback [#918](https://github.com/softprops/action-gh-release/pull/9
 
 ## Preregistered bulk series — complete, December 16–17, 2026
 
+Raw data: [all 15 run receipts](action-gh-release-3.1.0-bulk-b8fc24e.jsonl), reconstructed from each job log and rescored with `scripts/live105-score.py` to the same verdicts below; and the [120 local loopback observations](action-gh-release-3.1.0-mixed-local.csv) behind the mixed-workload table (four batches of five rotations; stable, reference = frozen `bd0aa6c`, candidate = `b8fc24e`).
+
 All 15 preregistered runs (harness `e639e8ce`, candidate `b8fc24e13ab96efed5a0dd7ec0e96411a26065e3`) completed on the first attempt, in the registered order, with no failed, ambiguous or replaced run. Every run verified 105 created and 105 replaced assets by ID, digest and downloaded bytes (1,050 per build, 3,150 overall), passed the action-output checks, and removed its own release and tag; an independent check found none of the 15 fixture tags or releases remaining. No `upload:transport` or other transport failure occurred in 4,725 paced asset writes (1,575 each of creation uploads, deletions and replacement uploads), so the two earlier interruptions did not recur and their cause remains unattributed. The new telemetry and read-only reconciliation stay in place.
 
 | Pair | v3.0.6 create / replace s | Candidate create / replace s | Frozen create / replace s |
