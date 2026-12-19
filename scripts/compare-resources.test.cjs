@@ -125,7 +125,8 @@ test('replay recomputes the gate from rotating observations, ignoring stale summ
   const replay = () => spawnSync(process.execPath, [require.resolve('./compare-resources.mjs'), '--summarize', dir],
     { encoding: 'utf8' });
   const result = replay();
-  assert.equal(result.status, 1);
+  // A wrong runtime also exits 1, before printing a summary.
+  assert.ok(result.status === 1 && result.stdout, result.stderr);
   assert.deepEqual(workload(JSON.parse(result.stdout)).failures, ['requests']);
   save('6-1-candidate.json', rounds[0].candidate);
   assert.match(replay().stderr, /extra observations/);
