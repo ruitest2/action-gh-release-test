@@ -1,0 +1,14 @@
+scripts/regressions.mjs
+  h_9df9c32c3f321d 66,512-522
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "50471c558d571112e63a8c8dffd5faa825f1c19c",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
