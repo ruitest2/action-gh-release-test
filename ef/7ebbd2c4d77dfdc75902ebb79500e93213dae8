@@ -1,0 +1,18 @@
+TESTS.md
+  h_9df9c32c3f321d 142-145
+scripts/merge_gate.py
+  h_9df9c32c3f321d 1-132
+scripts/merge_gate_test.py
+  h_9df9c32c3f321d 1-114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ef7ebbd2c4d77dfdc75902ebb79500e93213dae8",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
