@@ -1,6 +1,6 @@
 // Live consumer check for trusted upstream master history. Creates only its own
 // tags and releases in this testbed, and removes them by exact ID.
-// GITHUB_TOKEN=... node scripts/consumer.mjs /absolute/action-checkout FULL_SHA [names|globs|publish|drafts]...
+// GITHUB_TOKEN=... node scripts/consumer.mjs /absolute/action-checkout FULL_SHA [names|globs|publish|targets]...
 import assert from 'node:assert/strict';
 import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
@@ -69,11 +69,13 @@ async function action(tag, files, inputs = {}) {
 }
 function passed(result) { assert.equal(result.code, 0, result.error); }
 
+// A draft without a tag is owned through its name, which starts with this run's tag.
+const owned = (release, tag) => release.tag_name === tag || (release.draft && !!release.name?.startsWith(`${tag} `));
 const releases = async tag => {
   const found = [];
   for (let page = 1; ; page++) {
     const { data } = await api('GET', `${base}/releases?per_page=100&page=${page}`);
-    found.push(...data.filter(release => release.tag_name === tag));
+    found.push(...data.filter(release => owned(release, tag)));
     if (data.length < 100) return found;
   }
 };
@@ -160,6 +162,39 @@ const lanes = {
     // Absolute wall time: a paired comparison cannot show a delay both builds share.
     return { createMs: created.wallMs, publishMs: published.wallMs };
   },
+
+  // Target another repository by input, then the v3.2.0 rules for existing releases.
+  async targets(tag) {
+    const elsewhere = { GITHUB_REPOSITORY: 'softprops/action-gh-release', INPUT_REPOSITORY: repo, INPUT_TARGET_COMMITISH: 'main' };
+    const guard = strict && { INPUT_FAIL_ON_EXISTING_RELEASE: 'true' };
+    const draft = await action(tag, { 'files/a.txt': 'one' }, { ...elsewhere, ...guard, INPUT_DRAFT: 'true' });
+    passed(draft);
+    const published = await action(tag, { 'files/a.txt': 'two' }, { ...elsewhere, ...guard });
+    passed(published);
+    const id = Number(draft.outputs.id);
+    assert.equal(Number(published.outputs.id), id, 'a guarded run must finish its own draft');
+    const before = await verify(id, { 'a.txt': 'two' });
+    if (!strict) return { repository: 'input' };
+    const refused = await action(tag, { 'files/a.txt': 'three' }, { ...elsewhere, ...guard });
+    assert.equal(refused.code, 1, 'changed a published release');
+    assert.match(refused.error, /already has a published release/);
+    assert.equal((await verify(id, { 'a.txt': 'two' })).get('a.txt').id, before.get('a.txt').id);
+
+    // Without a tag, only a draft with the same name may be reused.
+    const untagged = { INPUT_TAG_NAME: '', INPUT_DRAFT: 'true' };
+    const [mine, other] = [`${tag} mine`, `${tag} other`];
+    const first = await action(tag, { 'files/a.txt': 'one' }, { ...untagged, INPUT_NAME: other });
+    passed(first);
+    const second = await action(tag, { 'files/b.txt': 'one' }, { ...untagged, INPUT_NAME: mine });
+    passed(second);
+    const again = await action(tag, { 'files/b.txt': 'two' }, { ...untagged, INPUT_NAME: mine });
+    passed(again);
+    assert.notEqual(second.outputs.id, first.outputs.id, 'overwrote an unrelated draft');
+    assert.equal(again.outputs.id, second.outputs.id);
+    await verify(Number(first.outputs.id), { 'a.txt': 'one' });
+    await verify(Number(second.outputs.id), { 'b.txt': 'two' });
+    return { repository: 'input', guarded: true, untagged: 2 };
+  },
 };
 const selected = requested.length ? requested : Object.keys(lanes);
 for (const lane of selected) assert.ok(lanes[lane], `unknown lane ${lane}`);
@@ -167,7 +202,7 @@ for (const lane of selected) assert.ok(lanes[lane], `unknown lane ${lane}`);
 async function cleanup(tag) {
   for (const { id } of await releases(tag)) {
     const { data } = await api('GET', `${base}/releases/${id}`);
-    assert.equal(data.tag_name, tag, 'release changed before cleanup');
+    assert.ok(owned(data, tag), 'release changed before cleanup');
     await api('DELETE', `${base}/releases/${id}`);
   }
   await api('DELETE', `${base}/git/refs/tags/${tag}`, { ok: [204, 404, 422] });
