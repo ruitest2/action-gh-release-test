@@ -1,0 +1,66 @@
+.github/dependabot.yml
+  h_9df9c32c3f321d 1-14
+.github/workflows/repro-append-body.yml
+  h_9df9c32c3f321d 26,28,35,64,106
+.github/workflows/repro-assets-output-windows.yml
+  h_9df9c32c3f321d 24,26,47,82
+.github/workflows/repro-assets-output.yml
+  h_9df9c32c3f321d 32,34,53
+.github/workflows/repro-blocked-tag.yml
+  h_9df9c32c3f321d 73,79,141
+.github/workflows/repro-body-too-long.yml
+  h_9df9c32c3f321d 24,26,49,87
+.github/workflows/repro-brace-glob.yml
+  h_9df9c32c3f321d 24,26,52,94
+.github/workflows/repro-dm-asset.yml
+  h_9df9c32c3f321d 24,26,50,95
+.github/workflows/repro-dotfile.yml
+  h_9df9c32c3f321d 28,30,51
+.github/workflows/repro-draft-false.yml
+  h_9df9c32c3f321d 69,71,95,147,198,200,212,233,302,430,491,585,591,631,690,753,899,1001,1016,1023
+.github/workflows/repro-duplicate-asset.yml
+  h_9df9c32c3f321d 58,60,104,120
+.github/workflows/repro-empty-token.yml
+  h_9df9c32c3f321d 24,26,49,93
+.github/workflows/repro-existing-draft.yml
+  h_9df9c32c3f321d 28,30,42,80,135
+.github/workflows/repro-existing-release-ref-tag.yml
+  h_9df9c32c3f321d 24,26,38,64,109
+.github/workflows/repro-finalize-race.yml
+  h_9df9c32c3f321d 44,74,88,132,146,153
+.github/workflows/repro-home-tilde.yml
+  h_9df9c32c3f321d 32,34,81
+.github/workflows/repro-make-latest.yml
+  h_9df9c32c3f321d 37,39,67
+.github/workflows/repro-omit-name.yml
+  h_9df9c32c3f321d 25,27,39,67,115
+.github/workflows/repro-paren-asset.yml
+  h_9df9c32c3f321d 25,27,48,91
+.github/workflows/repro-previous-tag-release-notes.yml
+  h_9df9c32c3f321d 26,30,74,114,180,231
+.github/workflows/repro-race.yml
+  h_9df9c32c3f321d 48,62,106,119,126
+.github/workflows/repro-target-commitish.yml
+  h_9df9c32c3f321d 24,28,65,92,143
+.github/workflows/repro-token-precedence.yml
+  h_9df9c32c3f321d 29,31,58,106
+.github/workflows/repro-unicode-asset.yml
+  h_9df9c32c3f321d 24,26,51,96
+.github/workflows/repro-windows-glob.yml
+  h_9df9c32c3f321d 24,26,51,100
+.github/workflows/repro-windows.yml
+  h_9df9c32c3f321d 24,26,50
+.github/workflows/trigger-prerelease.yml
+  h_9df9c32c3f321d 44,46,67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8bd61a5a35bc7e20248e2ce0f9815f1d5968957d",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
