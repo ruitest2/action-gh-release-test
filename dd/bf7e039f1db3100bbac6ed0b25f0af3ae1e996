@@ -1,0 +1,34 @@
+.github/workflows/compare-gitea.yml
+  h_9df9c32c3f321d 2,24-26,35-36,40
+.github/workflows/compare-resources.yml
+  h_9df9c32c3f321d 2,19-22,32-33,37,57-58,70,72-76,78
+TESTS.md
+  h_9df9c32c3f321d 56,60,63-64,71,74,83,85
+scripts/compare-gitea.py
+  h_9df9c32c3f321d 1,11-13,49-60,62-64,70,78
+scripts/compare-live.py
+  h_9df9c32c3f321d 2,17,241-243,251,256-257
+scripts/compare-resources.mjs
+  h_9df9c32c3f321d 1-2,11,13-15,25,33,75-76,80-81,84,86,105,107-108,121,123,137,155,159,181-182
+scripts/compare-resources.test.cjs
+  h_9df9c32c3f321d 7-8,10,12,18,27,32,41-45,103,122,125-126,135-136
+scripts/compare_gitea_test.py
+  h_9df9c32c3f321d 1,3,27-39
+scripts/compare_live_test.py
+  h_9df9c32c3f321d 28,54
+scripts/replacement-lab/run.mjs
+  h_9df9c32c3f321d 7,14,32-34,36
+scripts/resources.mjs
+  h_9df9c32c3f321d 89-92,99,257,384
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ddbf7e039f1db3100bbac6ed0b25f0af3ae1e996",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
