@@ -4,4 +4,4 @@ This is the external release gate for [softprops/action-gh-release](https://gith
 
 See [reviewed candidate admission](TESTS.md#reviewed-candidates-not-a-release-gate) for pre-merge testing and [local transport and resource checks](TESTS.md#local-transport-recovery-and-resource-checks) for repeatable failure injection without GitHub credentials.
 
-For a release, start with the [commands and scenario matrix](TESTS.md). Run the previous stable commit first, then the exact final candidate. Save the run URLs, harness revisions, assertions, and cleanup results in the version's [regression journal](docs/). After publication, smoke-test both the version tag and the supported major tag.
+For a release, start with the [commands and scenario matrix](TESTS.md). Run the matrix once on the final bundle; recorded evidence for an identical bundle and harness is reused. Save the decision, run URLs and cleanup results in the version's [journal](docs/). After publication, smoke-test both the version tag and the supported major tag.

@@ -1,6 +1,7 @@
 # Working in the release testbed
 
-- Use [TESTS.md](TESTS.md) for the release gate. Use `scripts/qualify.py --list` with a full upstream SHA to inspect its individual cases.
+- Use [TESTS.md](TESTS.md) for the release gate. `scripts/qualify.py SHA --plan` shows the selected cases and reusable evidence. Reuse depends on digests; never extend it by hand.
+- Test each hazard together with the ordinary workflow it must not break, including a second run. Prefer the local drivers. Use GitHub only for behavior that depends on GitHub.
 - Require [paired performance evidence](TESTS.md#performance-gate) per workload. Keep all samples and cleanup receipts. Never offset regressions with wins elsewhere or compare partial transfers as speedups.
 - For replacement studies distinguish irreversible exposure, absent canonical names and visible temporary objects. Verify by ID and by the previously used public URL. Never use a loopback prototype or a lab patch in a credentialed workflow.
 - Test the checked-in `action.yml` and `dist/index.js` from that exact commit. Do not rebuild, substitute a local checkout, or use a floating tag for pre-release qualification.
