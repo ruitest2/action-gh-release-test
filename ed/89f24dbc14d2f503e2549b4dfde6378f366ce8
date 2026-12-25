@@ -1,0 +1,26 @@
+.github/workflows/qualify-assets.yml
+  h_9df9c32c3f321d 45
+.github/workflows/qualify-lookup.yml
+  h_9df9c32c3f321d 41,52
+.github/workflows/repro-gitea-overwrite.yml
+  h_9df9c32c3f321d 43,48
+.github/workflows/repro-many-files.yml
+  h_9df9c32c3f321d 31,34
+.github/workflows/repro-preserve-order.yml
+  h_9df9c32c3f321d 25,28
+TESTS.md
+  h_9df9c32c3f321d 76,91
+archive/live105/README.md
+  h_9df9c32c3f321d 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ed89f24dbc14d2f503e2549b4dfde6378f366ce8",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
