@@ -1,0 +1,26 @@
+.github/workflows/live105.yml
+  h_9df9c32c3f321d 1-2
+TESTS.md
+  h_9df9c32c3f321d 87-89
+scripts/live105-fixtures.cjs
+  h_9df9c32c3f321d 1
+scripts/live105-score.py
+  h_9df9c32c3f321d 2-4
+scripts/live105-trace.cjs
+  h_9df9c32c3f321d 1
+scripts/live105.cjs
+  h_9df9c32c3f321d 1
+scripts/live105.py
+  h_9df9c32c3f321d 1-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bf79a460ebcd5487b901caa338618de11c0bc7ee",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
