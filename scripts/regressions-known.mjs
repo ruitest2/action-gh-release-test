@@ -102,10 +102,14 @@ const v310 = [
   'publish/uncertain: state unreadable',
   'publish/uncertain: tag changed',
   'publish/uncertain: target changed',
+  'states/replace and label assets through a former repository name',
   'states/draft true keeps an existing draft and its renamed asset current',
 ];
 
 export default {
+  '2e3cc39bec85a3225c3e8aa0f689b01a2b50fe578c555ba76de99527308fe3cd': [ // v3.1.1
+    'states/replace and label assets through a former repository name',
+  ],
   '7d835dc71b530e3f4b027b86ac086ec9ed68ee9e711d1c97138fe929e13bf369': [...v310, 'globs/n{1..10..02}.bin follows Bash padding'], // v3.1.0
   '79e7848afa04c3c8498d16785c40a7f6f8e03e7149b816a3eefe1fa28da5f563': v310, // 81bcb42, v3.1.0 with updated glob dependencies
 };

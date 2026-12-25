@@ -1,8 +1,41 @@
 # v3.1.1 qualification
 
+## Release — December 25, 2026
+
+**Published.** The maintainer approved the policy suite, the release and the `v3` promotion on December 25, 2026.
+
+| Item | Value |
+|---|---|
+| Release | [v3.1.1](https://github.com/softprops/action-gh-release/releases/tag/v3.1.1), latest, not a draft or prerelease |
+| Commit | `4b16ca36ffa01f3b44351ceb81325d21f48602d5` |
+| `v3.1.1` | annotated tag object `9f4e577e47828b3cac2364788467c2c2707c8762`; [tag CI](https://github.com/softprops/action-gh-release/actions/runs/51709722522) passed before the promotion |
+| `v3` | `aa9b7017…` (v3.1.0) replaced by `7328c0b6ca940af2e15c575577c40f7ed73f0d9c` with `npm run updatetag` and that exact lease; [tag CI](https://github.com/softprops/action-gh-release/actions/runs/51709808334) passed before publication |
+| Other tags | Unchanged, compared with a full inventory taken before the release. `v2` is still `3bb12739…`. |
+
+**Policy suite, before tagging.** [Blocked tag](https://github.com/ruitest2/action-gh-release-test/actions/runs/51709538857): the step failed, named the repository rule and removed its own draft. [Invalid token](https://github.com/ruitest2/action-gh-release-test/actions/runs/51709541948): the step failed with "Bad credentials" and was not reported as a blocked tag. No ruleset, release or tag was left.
+
+**After publication:**
+
+| Check | `v3.1.1` | `v3` |
+|---|---|---|
+| e2e | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/51709961070) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/51710013972) |
+| repro-unicode-asset | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/51709968460) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/51710021976) |
+| repro-paren-asset | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/51709975836) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/51710029634) |
+| repro-finalize-race | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/51709983426) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/51710037143) |
+| repro-windows-glob | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/51709990386) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/51710044425) |
+| repro-brace-glob | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/51709998610) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/51710052782) |
+| repro-many-files | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/51710006542) | [pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/51710061322) |
+| Real `uses:` on Linux and Windows | [4 of 4 pass](https://github.com/ruitest2/action-gh-release-test/actions/runs/51710227859) | same run |
+| Local scenarios for names, release states, publication, labels and booleans, from a fresh clone of the tag | 155 of 155 | 155 of 155 |
+| Live `names`, `globs`, `publish` on macOS, from a fresh clone of the tag | pass | pass |
+
+The `uses:` jobs let the runner resolve each tag. They create a draft with `draft: 'True'`, replace four files (three renamed by GitHub), publish, and confirm that `overwrite_files: 'no'` keeps the assets. The [first attempt](https://github.com/ruitest2/action-gh-release-test/actions/runs/51710080142) failed in its own shell steps: `jq` wrote CRLF on Windows, and one cleanup check ran before GitHub's listing caught up. All action steps passed in that run too.
+
+One scenario added after the release records the known limitation with a former repository name: it fails on v3.1.0 and v3.1.1, and nothing is deleted.
+
 ## Decision — December 25, 2026
 
-**GO, waiting for maintainer approval.** Nothing is published or tagged. One conditional case is open: the tag-policy suite needs permission to create temporary rulesets (see [Not run](#not-run)).
+**GO.** At this point nothing was published or tagged, and the tag-policy suite waited for permission. It passed before tagging; see above.
 
 | Item | Value |
 |---|---|
@@ -12,7 +45,7 @@
 | Compared with | v3.1.0, `b8fc24e13ab96efed5a0dd7ec0e96411a26065e3`, bundle `7d835dc7…` |
 | Harness | testbed `091c54c8b9574e0148c08d5c0f07088564faa449` |
 | Upstream CI | [build](https://github.com/softprops/action-gh-release/actions/runs/51702959337), [contracts on Ubuntu and Windows](https://github.com/softprops/action-gh-release/actions/runs/51702959254) |
-| Current `v3` | tag object `aa9b70174f03a7f4ac043d379809f662e5231d03`, unchanged |
+| `v3` before the release | tag object `aa9b70174f03a7f4ac043d379809f662e5231d03` |
 
 The matrix ran on `e6f730f` (#931). A README correction (#934) followed, so the commit changed but both digests did not. The driver reused 29 cases and ran the other four on `4b16ca3`.
 
@@ -62,7 +95,6 @@ The stop rule for the comparison was set before the run: repeat once on a miss, 
 
 ## Not run
 
-- **Tag-policy suite** (`--suite policy`). The release changes publication handling, so TESTS.md asks for it. It creates temporary rulesets and needs explicit permission. Until then, a tag blocked by a rule is covered only locally, by unit tests and a contract scenario.
 - GitHub Enterprise Server, and immutable releases on live GitHub.
 
 ## Cost compared with v3.1.0
@@ -77,9 +109,3 @@ The stop rule for the comparison was set before the run: repeat once on a miss, 
 | Unclear publish responses | not covered | 24 scenarios |
 | Wrong boolean values | not covered | 74 scenarios |
 | Checks on Dependabot and fork PRs | unit tests only | all contract drivers |
-
-## After approval
-
-1. Tag `4b16ca3` as `v3.1.1`, publish, and run `e2e` on the tag.
-2. `npm run updatetag -- v3.1.1 4b16ca36ffa01f3b44351ceb81325d21f48602d5 aa9b70174f03a7f4ac043d379809f662e5231d03`, then run `e2e` on `v3`.
-3. Set `scripts/released.json` to v3.1.1.
