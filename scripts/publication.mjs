@@ -180,7 +180,8 @@ async function run(dir, scenario, { create, published, stayDraft, noDigest, dela
       for await (const chunk of req) chunks.push(chunk);
       const [status, data] = route(req, Buffer.concat(chunks));
       trace.push(`${req.method} ${req.url}:${status}`);
-      res.writeHead(status, { 'content-type': Buffer.isBuffer(data) ? 'application/octet-stream' : 'application/json' });
+      res.writeHead(status, { 'content-type': Buffer.isBuffer(data) ? 'application/octet-stream' : 'application/json',
+        'x-github-request-id': 'FIXTURE' });
       res.end(Buffer.isBuffer(data) ? data : JSON.stringify(data));
     } catch (error) {
       violation ??= error;

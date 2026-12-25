@@ -53,7 +53,8 @@ const server = createServer(async (req, res) => {
     for await (const chunk of req) chunks.push(chunk);
     const [status, data, headers] = respond(`${req.method} ${url.pathname}`, url, Buffer.concat(chunks), req.headers);
     if (status === reset) return req.socket.destroy(); // Fully received, no response delivered.
-    res.writeHead(status, { 'content-type': Buffer.isBuffer(data) ? 'application/octet-stream' : 'application/json', ...headers });
+    res.writeHead(status, { 'content-type': Buffer.isBuffer(data) ? 'application/octet-stream' : 'application/json',
+      'x-github-request-id': 'FIXTURE', ...headers });
     res.end(Buffer.isBuffer(data) ? data : JSON.stringify(data));
   } catch (error) {
     // Report assertions in the caller, where the finally block still cleans up.
