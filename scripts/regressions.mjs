@@ -14,7 +14,7 @@ const { values, positionals } = parseArgs({ allowPositionals: true, options: { g
 const [checkout, sha] = positionals;
 assert.equal(positionals.length, 2,
   'usage: node scripts/regressions.mjs /absolute/action-checkout FULL_COMMIT_SHA [--group names|publish|labels|booleans|states|globs]...');
-const { bundle, digest } = await load(checkout, sha);
+const { bundle, digest, strict } = await load(checkout, sha);
 console.log(JSON.stringify({ sha, node: process.version, platform: process.platform, bundle_sha256: digest }));
 
 // Names recorded from GitHub, never computed here. The rest follow from rows in the same table.
@@ -436,7 +436,7 @@ const yes = ['true', 'True', 'TRUE', ' true ', '\ttRuE\n'];
 const no = ['false', 'False', 'FALSE', ' false '];
 const unknown = ['yes', 'no', 'on', '0', '1', 'truthy', '   '];
 const show = value => (value === undefined ? 'omitted' : JSON.stringify(value));
-// Existing behavior for unrecognized values is retained, but never silent.
+// Before v3.2.0 an unrecognized value still means false, but never silently.
 const warned = (result, input, value) => {
   const matching = result.warnings.filter(text => text.includes(input));
   assert.equal(matching.length, unknown.includes(value) ? 1 : 0, `warnings for ${input}: ${JSON.stringify(result.warnings)}`);
@@ -444,6 +444,15 @@ const warned = (result, input, value) => {
 for (const value of [undefined, '', ...yes, ...no, ...unknown]) {
   const input = name => (value === undefined ? {} : { [name]: value });
   const on = yes.includes(value);
+  if (strict && unknown.includes(value)) {
+    for (const name of ['draft', 'prerelease', 'overwrite_files', 'fail_on_unmatched_files']) {
+      scenario('booleans', `${name} ${show(value)}`, { assets: [{ id: 1, name: 'f.txt' }] }, async provider => {
+        failed(await act(provider, file, { [`INPUT_${name.toUpperCase()}`]: value }), new RegExp(`(^|\\s|%0A)${name} is `));
+        assert.deepEqual(provider.trace, [], 'contacted the provider before rejecting an input');
+      });
+    }
+    continue;
+  }
   scenario('booleans', `draft ${show(value)}`, { exists: false }, async provider => {
     const result = await act(provider, {}, input('INPUT_DRAFT'));
     succeeded(result);
@@ -480,8 +489,27 @@ scenario('booleans', 'a long unrecognized value is not printed', { exists: false
   const secret = 'S3cr3t'.repeat(40);
   const result = await act(provider, {}, { INPUT_PRERELEASE: secret });
   assert.ok(!result.log.includes('S3cr3tS3cr3t'), 'printed part of a value that the runner could not mask');
-  warned(result, 'prerelease', 'yes');
+  if (strict) failed(result, /(^|\s|%0A)prerelease is /);
+  else warned(result, 'prerelease', 'yes');
 });
+if (strict) {
+  scenario('inputs', 'empty files with strict matching fails first', {}, async provider => {
+    failed(await act(provider, {}, { INPUT_FILES: '', INPUT_FAIL_ON_UNMATCHED_FILES: 'true' }), /files has no patterns/);
+    assert.deepEqual(provider.trace, []);
+  });
+  scenario('inputs', 'a release without files still works', { exists: false }, async provider => {
+    succeeded(await act(provider));
+    assert.equal(provider.release.draft, false);
+  });
+  scenario('inputs', 'an unreadable body_path fails first', {}, async provider => {
+    failed(await act(provider, file, { INPUT_BODY_PATH: 'missing.md' }), /body_path/);
+    assert.deepEqual(provider.trace, []);
+  });
+  scenario('inputs', 'body is the fallback for an unreadable body_path', { exists: false }, async provider => {
+    succeeded(await act(provider, file, { INPUT_BODY_PATH: 'missing.md', INPUT_BODY: 'fallback' }));
+    assert.equal(provider.release.body, 'fallback');
+  });
+}
 scenario('booleans', 'prerelease omitted preserves an existing prerelease', { prerelease: true }, async provider => {
   succeeded(await act(provider, {}, { INPUT_BODY: 'edited' }));
   assert.equal(provider.release.prerelease, true);
