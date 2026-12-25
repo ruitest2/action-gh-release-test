@@ -42,7 +42,7 @@ jobs:
           path: action-under-test
           persist-credentials: false
       - name: Verify committed bundle and Node runtime; prepare binary fixtures
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v8, runner-provided Node 24
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: await require('./scripts/qualify-assets.cjs').prepare(core)
       - name: Reserve an isolated tag at the default branch head

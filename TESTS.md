@@ -73,7 +73,7 @@ gh workflow run compare-resources.yml -R ruitest2/action-gh-release-test --ref m
 
 Run `node scripts/resources.mjs "$CANDIDATE_CHECKOUT" "$SHA" --wildcard --expect-limit 96` for the supplementary 96/105/500/1,000-file `asset-*` lane; alternate it with the stable build for 20 rounds. Separately run `node scripts/compare-replacements.mjs "$STABLE_CHECKOUT" "$CANDIDATE_CHECKOUT" "$SHA"` for five rotations of changed and mixed uploads, then kill and rerun controls. Keep the complete output on a fresh path. Do not score failed or incomplete transfers as fast successes.
 
-Run the live comparison separately from other testbed writers. Schedule outside the rolling hour of the standalone 105-file pagination check. Plan first; `--execute` uses testbed credentials and creates disposable fixtures. It is not a release command.
+Run the live comparison separately from other testbed writers. Plan first; `--execute` uses testbed credentials and creates disposable fixtures. It is not a release command.
 
 ```bash
 python3 -B scripts/compare-live.py "$SHA"
@@ -84,27 +84,11 @@ Run all three rotations (24 runs). Inspect step durations for GitHub (24 files a
 
 When a live Gitea timing differs, retain the original score. Run `gh workflow run compare-gitea.yml -R ruitest2/action-gh-release-test --ref main -f action_ref="$SHA"` to distinguish runner and image setup from action execution. It pulls each version once on its own runner, alternates the released version and the candidate across six rounds and starts a fresh Gitea container for each sample. `Gitea sample` logs report microseconds from setup through verified cleanup. Creation and overwrite must each pass the paired wall-time rule above. The full lifecycle includes container startup, so it is printed as `Gitea diagnostic` and never fails the run; maintainers approved this for v3.1.0. This does not replace cold-run results.
 
-### Archived campaign: v3.1.0 live 105-file replacement
-
-This campaign is closed and is **not part of a normal release**. `live105.yml` and `scripts/live105*` still run, but only with their frozen v3.0.6, pre-release and v3.1.0 pins; they do not follow `released.json` and cannot measure a new candidate. The results and the accepted policy are in the [v3.1.0 journal](docs/action-gh-release-3.1.0-journal.md#preregistered-bulk-series--complete-december-1617-2026). The instructions below are kept for replaying that evidence.
-
-For the final dual-policy assessment use `python3 -B scripts/live105.py --with-frozen --execute NEW_DIRECTORY`. This adds one exact frozen eight-slot control per pair, alternates the two controls around the candidate and preserves the hour-long bulk exclusion. Never mix profiles or resume a different harness. `scripts/live105-score.py` reports the original verdict and exit code unchanged. The separate **proposed** live result requires original creation gates, changed replacement against frozen using the same comparisons, and median candidate active time divided by its per-run `(sum(DELETE) + sum(upload POST)) / 8` floor at most 1.25. Include complete per-phase results, including failed comparisons. Neither result waives any other gate.
-
-The distinct `--single-wave` diagnostic uses four binary/metadata/checksum triples (12 assets) per phase, and separate `perf12-` fixtures and ledgers. Use `python3 -B scripts/live105.py --single-wave --execute NEW_DIRECTORY` only on trusted main with explicit authorization. Keep an hour between any bulk run and a diagnostic, at least three minutes between small samples, and the same 61-second separation between phases. This isolates performance below the first 64-write pause. Compare the five complete pairs with the same per-phase wall, request and RSS limits. Neither a successful diagnostic nor a partial bulk run can be submitted as 105-file evidence. A failed action logs aggregate HTTP counters only, not credentials or response bodies. For each transport failure (at most eight) `LIVE105_FAILURE` adds the error class, allowlisted Undici/errno codes, origin label, whether headers and body were sent, timing relative to the request, the body and the current 61-second wave, and the socket's reuse count and idle time. Before cleanup, `LIVE105_RECONCILE` reads the release once: replaced, original, missing, mismatched, duplicate and unexpected names, with digests and downloaded bytes checked for every present asset. It never retries, deletes or uploads; a present replacement with correct bytes means the interrupted write committed. Stop on failed writes.
-
-`python3 -B scripts/live105.py` prints the five-pair alternating order. Only an explicitly authorized comparison may use `--execute NEW_DIRECTORY` on trusted testbed main. It runs ten serialized samples with over an hour between completed jobs and the next dispatch. Each uses the same checked-in stable or candidate bundle, a unique prerelease and 105 new assets, then replaces all 105. Verify every receipt and every downloaded byte before replacing and after replacement. Credentials are scoped to this testbed. Stop on failed or ambiguous writes; reconcile the original run, never redispatch to improve timing.
-
-If collection stops, investigate first. With the same trusted harness revision, `--resume EXISTING_DIRECTORY` collects the original dispatched IDs, checks completed workflow identity and cleanup, and compares any previously stored sample before advancing. An intent with no receipt blocks the run. Never remove an intent, receipt or sample to force a retry.
-
-A preload counts asset handles, process resource usage and request-to-response-header latency. It forwards the real Undici requests to the same dispatcher with a conservative limit of 64 writes per wave and 61 seconds of cooldown after draining. This is a provider-paced comparison, not unrestricted burst throughput. `wallMs` includes pacing. `activeMs` subtracts measured quota waits only. Fixture preparation, downloads and cleanup are outside both clocks. The first 24 receipts are diagnostic, not a replacement for the 105-file gate.
-
-Run `python3 -B scripts/live105-score.py NEW_DIRECTORY/samples.jsonl`. Require both existing wall rules on each phase (paired relative MAD gate and live absolute delta gate), the relative rule on active time independently, and the same per-pair request and RSS checks. Keep all samples, failures, IDs and original Gitea exceptions. No p95 claim from five action timings; use p95 only for the many individual API requests.
-
 ### Replacement evidence
 
 `compare-replacements` counts from provider state, not client promises. `exposed` starts on admission of a DELETE of the original without a confirmed replacement; `gone` counts originals actually removed while still missing a correct canonical replacement. `missing` counts absent canonical names. It does not model the CDN.
 
-The offline and provider studies behind these limits are closed. Their code and a replay command are in [archive/replacement-lab](archive/replacement-lab/README.md).
+The studies behind these limits are closed: [offline and provider prototypes](archive/replacement-lab/README.md) and the [live 105-file campaign](archive/live105/README.md).
 
 # Qualifying a release
 
