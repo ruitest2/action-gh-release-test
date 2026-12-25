@@ -12,7 +12,7 @@ on:
         description: Full upstream master-history SHA; empty selects master
         type: string
       lanes:
-        description: Space-separated live lanes (names globs publish); empty runs all
+        description: Space-separated live lanes (names globs publish targets); empty runs all
         type: string
 
 permissions:
