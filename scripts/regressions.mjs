@@ -1,0 +1,498 @@
+// Trusted checkouts only. Regression contracts for v3.1.1: provider filename
+// normalization, publication recovery, optional labels and boolean inputs.
+// Each hazard is paired with the ordinary workflow that must keep working.
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { invoke, load, sha256 } from './action-under-test.mjs';
+
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { group: { type: 'string', multiple: true } } });
+const [checkout, sha] = positionals;
+assert.equal(positionals.length, 2,
+  'usage: node scripts/regressions.mjs /absolute/action-checkout FULL_COMMIT_SHA [--group names|publish|labels|booleans|states]...');
+const { bundle, digest } = await load(checkout, sha);
+console.log(JSON.stringify({ sha, node: process.version, platform: process.platform, bundle_sha256: digest }));
+
+// Names recorded from GitHub, never computed here. The rest follow from rows in the same table.
+const observed = JSON.parse(await readFile(new URL('../docs/github-asset-names.json', import.meta.url), 'utf8')).names;
+const stored = Object.assign(Object.create(null), Object.fromEntries(observed.map(row => [row.name, row.stored])), {
+  'plain.txt': 'plain.txt', 'a+b@c_d-e.txt': 'a+b@c_d-e.txt', 'my file.txt': 'my.file.txt', 'my~file.txt': 'my.file.txt',
+  '.config': 'default.config', 'x(1).txt': 'x.1.txt', 'x[1].txt': 'x.1.txt', 'h#h.txt': 'h.h.txt',
+});
+const windows = process.platform === 'win32';
+const usable = name => !windows || !/[<>:"|?*\\]/.test(name);
+const repo = 'fixture/regressions';
+const tag = 'v1';
+const base = `/repos/${repo}/releases`;
+const reset = 'reset';
+const bytes = value => Buffer.from(value);
+
+// A small stateful provider. `github: false` models servers that keep names.
+class Provider {
+  constructor({ github = true, draft, assets = [], immutable, hook, exists = true, prerelease = false } = {}) {
+    Object.assign(this, { github, hook, nextId: 1000, trace: [], blobs: new Map() });
+    this.release = exists ? this.make({ draft: !!draft, prerelease, immutable }) : undefined;
+    for (const asset of assets) this.add({ label: null, state: 'uploaded', bytes: bytes(`old ${asset.name}`), ...asset });
+  }
+  make(fields) {
+    return { id: 71, tag_name: tag, name: tag, body: 'notes', target_commitish: 'main', assets: [], ...fields };
+  }
+  add({ bytes: data, ...asset }) {
+    const row = { size: data.length, digest: `sha256:${sha256(data)}`, ...asset };
+    this.release.assets.push(row);
+    this.blobs.set(row.id, data);
+    return row;
+  }
+  view(release = this.release) {
+    const path = release.draft ? 'untagged-71' : release.tag_name;
+    return { ...release, html_url: `${this.origin}/releases/${path}`, upload_url: `${this.origin}${base}/71/assets{?name,label}`,
+      assets: release.assets.map(asset => ({ ...asset, browser_download_url: `${this.origin}/releases/download/${path}/${asset.name}` })) };
+  }
+  // Requests that change provider state, in order.
+  get writes() { return this.trace.filter(row => row.write); }
+  count(kind) { return this.trace.filter(row => row.kind === kind).length; }
+
+  route(method, url, raw) {
+    const path = url.pathname;
+    const json = () => (raw.length ? JSON.parse(raw) : {});
+    const { release } = this;
+    if (path === '/graphql') return ['discover', () => [200, { data: { repository: { releases: {
+      nodes: release ? [{ databaseId: release.id, tagName: release.tag_name }] : [], pageInfo: { hasNextPage: false, endCursor: null } } } } }]];
+    if (path === `${base}/tags/${tag}`) return ['lookup', () => (release && !release.draft ? [200, this.view()] : [404, { message: 'Not Found' }])];
+    if (method === 'POST' && path === base) return ['create', () => {
+      assert.ok(!release, 'second release created');
+      const input = json();
+      this.release = this.make({ draft: !!input.draft, prerelease: !!input.prerelease, name: input.name, body: input.body ?? null });
+      return [201, this.view()];
+    }, true];
+    if (path === `${base}/71`) {
+      if (method === 'GET') return ['read', () => (release ? [200, this.view()] : [404, { message: 'Not Found' }])];
+      if (method === 'DELETE') return ['delete-release', () => { this.release = undefined; return [204]; }, true];
+      const input = json();
+      return [input.draft === false ? 'publish' : 'edit', () => { Object.assign(release, input); return [200, this.view()]; }, true];
+    }
+    if (method === 'GET' && path === `${base}/71/assets`) return ['list', () => [200, this.view().assets]];
+    const id = Number(path.split('/').at(-1));
+    if (method === 'DELETE') return ['delete', () => {
+      const at = release.assets.findIndex(asset => asset.id === id);
+      assert.ok(at >= 0, `unknown or repeated DELETE ${id}`);
+      release.assets.splice(at, 1);
+      return [204];
+    }, true, id];
+    if (method === 'PATCH') return ['label', () => {
+      const asset = release.assets.find(row => row.id === id);
+      const { label } = json();
+      if (/[\u{10000}-\u{10ffff}]/u.test(label)) return [422, { message: 'Validation Failed',
+        errors: [{ field: 'label', message: "label doesn't accept 4-byte Unicode" }] }];
+      asset.label = label;
+      return [200, this.view().assets.find(row => row.id === id)];
+    }, true, id];
+    assert.equal(`${method} ${path}`, `POST ${base}/71/assets`);
+    const requested = url.searchParams.get('name');
+    return ['upload', () => {
+      const name = this.github ? stored[requested] ?? requested : requested;
+      const same = other => (this.github ? other.toLowerCase() === name.toLowerCase() : other === name);
+      if (release.assets.some(asset => same(asset.name))) return [422, { message: 'Validation Failed',
+        errors: [{ resource: 'ReleaseAsset', code: 'already_exists', field: 'name' }] }];
+      const row = this.add({ id: this.nextId++, name, label: null, state: 'uploaded', bytes: raw });
+      return [201, this.view().assets.find(asset => asset.id === row.id)];
+    }, true, requested];
+  }
+
+  async listen() {
+    this.server = createServer(async (req, res) => {
+      try {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const [kind, apply, write = false, subject] = this.route(req.method, new URL(req.url, this.origin), Buffer.concat(chunks));
+        const row = { kind, write, subject };
+        this.trace.push(row);
+        // A hook decides whether the operation is applied and what the client sees.
+        const [status, data, headers] = this.hook?.({ kind, subject, nth: this.count(kind), apply, provider: this }) ?? apply();
+        row.status = status;
+        if (status === reset) return req.socket.destroy();
+        res.writeHead(status, { 'content-type': 'application/json',
+          ...(this.github && { 'x-github-request-id': 'FIXTURE' }), ...headers });
+        res.end(data === undefined ? undefined : JSON.stringify(data));
+      } catch (error) {
+        this.violation ??= error;
+        res.writeHead(400).end();
+      }
+    });
+    this.server.listen(0, '127.0.0.1');
+    await once(this.server, 'listening');
+    this.origin = `http://127.0.0.1:${this.server.address().port}`;
+  }
+  close() { this.server.close(); this.server.closeAllConnections(); }
+}
+
+const root = await mkdtemp(join(tmpdir(), 'qualify-regressions-'));
+const bundlePath = join(root, 'index.cjs');
+await writeFile(bundlePath, bundle);
+let fixtures = 0;
+
+// `files` maps a path to its contents. Glob a directory, so names never need escaping.
+async function act(provider, files = {}, inputs = {}) {
+  const dir = join(root, `run-${fixtures++}`);
+  const groups = new Set();
+  for (const [path, data] of Object.entries(files)) {
+    const file = path.includes('/') ? path : `files/${path}`;
+    groups.add(`${dirname(file)}/*`);
+    await mkdir(dirname(join(dir, file)), { recursive: true });
+    await writeFile(join(dir, file), data);
+  }
+  await mkdir(dir, { recursive: true });
+  const result = await invoke(dir, bundlePath, { origin: provider.origin, repo, tag,
+    inputs: { ...(groups.size && { INPUT_FILES: [...groups].join('\n') }), ...inputs } });
+  if (provider.violation) throw provider.violation;
+  return result;
+}
+
+const scenarios = [];
+const scenario = (group, name, options, body) => scenarios.push({ group, name: `${group}/${name}`, options, body });
+function succeeded(result) {
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.code, 0);
+}
+function failed(result, pattern) {
+  assert.equal(result.code, 1, 'expected a failed step');
+  assert.equal(result.errors.length, 1);
+  assert.match(result.errors[0], pattern);
+  assert.deepEqual(result.outputs, {}, 'failed step emitted outputs');
+}
+function inventory(provider, expected) {
+  assert.deepEqual(provider.release.assets.map(({ id, name }) => [name, provider.blobs.get(id).toString()]).sort(), expected.sort());
+}
+const unchanged = (provider, before) => assert.deepEqual(provider.release.assets, before);
+const refused = /ambiguous|collision|refusing|label/i;
+
+// ---- Filenames ----------------------------------------------------------
+for (const name of ['plain.txt', 'a+b@c_d-e.txt', 'my file.txt', '.config', 'pkg_1.0~rc1-1_amd64.deb', 'x(1).txt', 'a..b.txt',
+  'h#h.txt', 'a:b.txt', 'ünï.txt', 'ß.txt', '中文.txt', '日本語-1.0.zip', 'a.中文', '中文', 'é', 'emoji😀.txt', 'é😀~(1).tar.gz']) {
+  if (!usable(name)) continue;
+  scenario('names', `rerun ${name}`, { exists: false }, async provider => {
+    provider.release = provider.make({ draft: false });
+    provider.add({ id: 5, name: 'unrelated.bin', label: 'keep', state: 'uploaded', bytes: bytes('keep') });
+    for (const version of ['one', 'two', 'three']) {
+      const before = provider.release.assets.find(asset => asset.name === stored[name])?.id;
+      const result = await act(provider, { [name]: version });
+      succeeded(result);
+      inventory(provider, [['unrelated.bin', 'keep'], [stored[name], version]]);
+      const asset = provider.release.assets.find(row => row.name === stored[name]);
+      assert.notEqual(asset.id, before);
+      assert.deepEqual(JSON.parse(result.outputs.assets).map(row => [row.id, row.digest]), [[asset.id, `sha256:${sha256(bytes(version))}`]]);
+      if (stored[name] !== name && !/😀/u.test(name)) assert.equal(asset.label, name);
+    }
+    assert.equal(provider.release.assets[0].label, 'keep');
+  });
+}
+scenario('names', 'skip a renamed asset without overwrite',
+  { assets: [{ id: 1, name: 'a.b.txt', label: 'a~b.txt' }] }, async provider => {
+    const before = structuredClone(provider.release.assets);
+    const result = await act(provider, { 'a~b.txt': 'new' }, { INPUT_OVERWRITE_FILES: 'false' });
+    succeeded(result);
+    assert.equal(result.outputs.assets, '[]');
+    unchanged(provider, before);
+    assert.deepEqual(provider.writes, []);
+  });
+for (const [left, right] of [['a~b.txt', 'a.b.txt'], ['x(1).txt', 'x[1].txt'], ['中文.txt', '한국어.txt'], ['my file.txt', 'my~file.txt'],
+  ['1/App.txt', '2/app.txt']]) {
+  for (const exists of [false, true]) scenario('names', `local conflict ${left} and ${right}, ${exists ? 'existing' : 'new'} release`,
+    { exists }, async provider => {
+      failed(await act(provider, { [left]: '1', [right]: '2' }, { INPUT_BODY: 'edited' }), refused);
+      assert.deepEqual(provider.writes, [], 'mutated a release before rejecting local names');
+    });
+}
+for (const [name, assets] of [
+  ['label belongs to another file', [{ id: 1, name: 'a.b.txt', label: 'a#b.txt' }]],
+  ['label alone', [{ id: 1, name: 'other.txt', label: 'a~b.txt' }]],
+  ['duplicate stored names', [{ id: 1, name: 'a.b.txt', label: 'a~b.txt' }, { id: 2, name: 'a.b.txt', label: 'a~b.txt' }]],
+  ['a name that differs only in case', [{ id: 1, name: 'A.B.txt' }]],
+  ['duplicate IDs', [{ id: 1, name: 'a.b.txt', label: 'a~b.txt' }, { id: 1, name: 'z.txt' }]],
+]) scenario('names', `refuse ${name}`, { assets }, async provider => {
+  const before = structuredClone(provider.release.assets);
+  failed(await act(provider, { 'a~b.txt': 'new' }, { INPUT_BODY: 'edited' }), refused);
+  assert.deepEqual(provider.writes, []);
+  unchanged(provider, before);
+});
+scenario('names', 'other labels do not block a renamed replacement', { assets: [
+  { id: 1, name: 'legacy.txt', label: 'a~b.txt' }, { id: 2, name: 'a.b.txt', label: 'a~b.txt' }] }, async provider => {
+  succeeded(await act(provider, { 'a~b.txt': 'new' }));
+  assert.deepEqual(provider.writes.filter(row => row.kind === 'delete').map(row => row.subject), [2]);
+  inventory(provider, [['legacy.txt', 'old legacy.txt'], ['a.b.txt', 'new']]);
+});
+for (const applied of [false, true]) scenario('names', `interrupted renamed replacement, upload ${applied ? 'applied' : 'lost'}`,
+  { assets: [{ id: 1, name: 'a.b.txt', label: 'a~b.txt' }, { id: 2, name: 'keep.txt' }],
+    hook: ({ kind, nth, apply }) => { if (kind === 'upload' && nth === 1) { if (applied) apply(); return [reset]; } } }, async provider => {
+    failed(await act(provider, { 'a~b.txt': 'new' }), /./);
+    assert.equal(provider.count('upload'), 1, 'upload replayed');
+    assert.equal(provider.count('delete'), 1);
+    inventory(provider, [['keep.txt', 'old keep.txt'], ...(applied ? [['a.b.txt', 'new']] : [])]);
+    // The surviving upload never received its label. A deliberate rerun must still converge.
+    succeeded(await act(provider, { 'a~b.txt': 'newer' }));
+    inventory(provider, [['keep.txt', 'old keep.txt'], ['a.b.txt', 'newer']]);
+    assert.equal(provider.release.assets.find(asset => asset.name === 'a.b.txt').label, 'a~b.txt');
+  });
+scenario('names', 'raw provider keeps distinct names', { github: false }, async provider => {
+  for (const version of ['one', 'two']) {
+    succeeded(await act(provider, { 'a~b.txt': version, 'a.b.txt': `${version}!`, '中文.txt': version, '한국어.txt': `${version}!` }));
+    inventory(provider, [['a~b.txt', version], ['a.b.txt', `${version}!`], ['中文.txt', version], ['한국어.txt', `${version}!`]]);
+  }
+});
+scenario('names', 'raw provider keeps names that differ in case', { github: false }, async provider => {
+  succeeded(await act(provider, { '1/App.txt': 'one', '2/app.txt': 'two' }));
+  inventory(provider, [['App.txt', 'one'], ['app.txt', 'two']]);
+});
+scenario('names', 'raw provider replaces only the exact name',
+  { github: false, assets: [{ id: 1, name: 'a~b.txt' }, { id: 2, name: 'a.b.txt' }] }, async provider => {
+    succeeded(await act(provider, { 'a~b.txt': 'new' }));
+    assert.deepEqual(provider.writes.filter(row => row.kind === 'delete').map(row => row.subject), [1]);
+    inventory(provider, [['a~b.txt', 'new'], ['a.b.txt', 'old a.b.txt']]);
+  });
+
+// ---- Publication --------------------------------------------------------
+const draft = { draft: true };
+const publishing = (name, options, body) => scenario('publish', name, { ...draft, ...options }, body);
+const onPublish = action => ({ kind, ...rest }) => (kind === 'publish' ? action(rest) : undefined);
+const gateway = [502, { message: 'Server Error' }];
+function published(provider, result, patches) {
+  succeeded(result);
+  assert.equal(provider.release.draft, false);
+  assert.equal(provider.count('publish'), patches);
+  assert.equal(result.outputs.id, '71');
+  assert.equal(result.outputs.url, `${provider.origin}/releases/${tag}`);
+  assert.equal(result.outputs.body, provider.release.body);
+  const [asset] = JSON.parse(result.outputs.assets);
+  assert.equal(asset.browser_download_url, `${provider.origin}/releases/download/${tag}/f.txt`);
+  assert.equal(provider.count('upload'), 1, 'publication recovery repeated an upload');
+  assert.equal(provider.count('create'), 0);
+}
+const file = { 'f.txt': 'data' };
+publishing('ordinary', {}, async provider => {
+  published(provider, await act(provider, file), 1);
+  const at = provider.trace.findIndex(row => row.kind === 'publish');
+  assert.deepEqual(provider.trace.slice(at + 1).filter(row => row.kind === 'read'), [], 'ordinary publication needs no recovery read');
+});
+for (const [label, response] of [['502', gateway], ['lost response', [reset]]]) {
+  publishing(`${label}, not applied`, { hook: onPublish(({ nth }) => (nth === 1 ? response : undefined)) },
+    async provider => published(provider, await act(provider, file), 2));
+  publishing(`${label}, applied`, { hook: onPublish(({ nth, apply }) => { if (nth === 1) { apply(); return response; } }) },
+    async provider => published(provider, await act(provider, file), 1));
+}
+publishing('applied but briefly visible as a draft', { hook: ({ kind, nth, apply, provider }) => {
+  if (kind === 'publish' && nth === 1) { apply(); return gateway; }
+  if (kind === 'read' && provider.count('publish') && !provider.stale) {
+    provider.stale = true;
+    return [200, provider.view({ ...provider.release, draft: true })];
+  }
+} }, async provider => published(provider, await act(provider, file), 1));
+publishing('persistent 502 is bounded', { hook: onPublish(() => gateway) }, async provider => {
+  failed(await act(provider, file), /release 71.*draft|draft.*release 71/i);
+  assert.equal(provider.count('publish'), 2);
+  assert.equal(provider.release.draft, true);
+  inventory(provider, [['f.txt', 'data']]);
+  provider.hook = undefined;
+  succeeded(await act(provider, file));
+  assert.equal(provider.release.draft, false);
+});
+publishing('second response lost after commit', { hook: onPublish(({ nth, apply }) => { if (nth === 2) apply(); return gateway; }) },
+  async provider => published(provider, await act(provider, file), 2));
+for (const [label, alter] of [['tag changed', release => { release.tag_name = 'v2'; }],
+  ['prerelease changed', release => { release.prerelease = true; }],
+  ['target changed', release => { release.target_commitish = 'other'; }]]) {
+  publishing(`uncertain: ${label}`, { hook: onPublish(({ provider }) => { alter(provider.release); return gateway; }) }, async provider => {
+    failed(await act(provider, file), /release 71/i);
+    assert.equal(provider.count('publish'), 1, 'published a release that changed');
+  });
+}
+publishing('uncertain: release removed', { hook: onPublish(({ provider }) => { provider.release = undefined; return gateway; }) }, async provider => {
+  failed(await act(provider, file), /release 71/i);
+  assert.equal(provider.count('publish'), 1);
+  assert.equal(provider.count('create'), 0);
+});
+publishing('uncertain: state unreadable', { hook: ({ kind, provider }) => {
+  if (kind === 'publish') return gateway;
+  if (kind === 'read' && provider.count('publish')) return [403, { message: 'fixture-read-denied' }];
+} }, async provider => {
+  failed(await act(provider, file), /release 71/i);
+  assert.equal(provider.count('publish'), 1);
+});
+publishing('another publisher finished it', { hook: onPublish(({ provider }) => { provider.release.draft = false; return gateway; }) },
+  async provider => published(provider, await act(provider, file), 1));
+publishing('recovers an immutable publication', { hook: onPublish(({ nth, apply, provider }) => {
+  if (nth === 1) { apply(); provider.release.immutable = true; return [reset]; }
+}) }, async provider => published(provider, await act(provider, file), 1));
+publishing('discussion request survives one retry', { hook: onPublish(({ nth }) => (nth === 1 ? gateway : undefined)) }, async provider => {
+  provider.release.draft = true;
+  published(provider, await act(provider, file, { INPUT_DISCUSSION_CATEGORY_NAME: 'Announcements' }), 2);
+  assert.equal(provider.release.discussion_category_name, 'Announcements');
+});
+for (const [status, reason] of [[422, 'tag_name is not a valid tag'], [403, 'Resource not accessible by integration'], [404, 'Not Found'],
+  [409, 'fixture-conflict']]) {
+  publishing(`${status} rejection explains itself`, { hook: onPublish(() => [status, { message: reason }]) }, async provider => {
+    const result = await act(provider, file);
+    failed(result, new RegExp(reason));
+    assert.match(result.errors[0], new RegExp(String(status)));
+    assert.equal(provider.count('publish'), 1, 'replayed a definitive rejection');
+    assert.equal(provider.release.draft, true);
+  });
+}
+publishing('blocked tag removes only the draft this run created', { exists: false, hook: onPublish(() => [422, { message: 'Validation Failed',
+  errors: [{ field: 'pre_receive', message: 'Repository rule violations: creations being restricted' }] }]) }, async provider => {
+  failed(await act(provider, file), /blocked by repository rules/);
+  assert.equal(provider.release, undefined);
+  assert.equal(provider.count('publish'), 1);
+});
+
+// ---- Optional labels ----------------------------------------------------
+const spaced = { 'my file.txt': 'data' };
+const onLabel = action => ({ kind, ...rest }) => (kind === 'label' ? action(rest) : undefined);
+const quota = [403, { message: 'API rate limit exceeded' }, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '4102444800' }];
+const throttled = [429, { message: 'secondary rate limit' }, { 'retry-after': '120' }];
+scenario('labels', 'ordinary', draft, async provider => {
+  succeeded(await act(provider, spaced));
+  assert.equal(provider.release.assets[0].label, 'my file.txt');
+  assert.equal(provider.release.draft, false);
+});
+for (const [label, response] of [['429', throttled], ['quota 403', quota], ['permission 403', [403, { message: 'denied' }]],
+  ['422', [422, { message: 'Validation Failed' }]], ['503', [503, { message: 'unavailable' }]], ['lost response', [reset]]]) {
+  scenario('labels', `${label} does not invalidate verified uploads`, { ...draft, hook: onLabel(() => response) }, async provider => {
+    const result = await act(provider, { ...spaced, 'b.txt': 'b', 'c.txt': 'c' });
+    succeeded(result);
+    assert.equal(provider.release.draft, false);
+    inventory(provider, [['my.file.txt', 'data'], ['b.txt', 'b'], ['c.txt', 'c']]);
+    assert.equal(JSON.parse(result.outputs.assets).length, 3);
+    assert.match(result.log, /label/i);
+  });
+}
+scenario('labels', 'throttling still protects later originals', { draft: true, hook: onLabel(() => throttled),
+  assets: [{ id: 1, name: 'z.txt' }] }, async provider => {
+  const before = structuredClone(provider.release.assets);
+  failed(await act(provider, { '1/my file.txt': 'data', '2/z.txt': 'new' }, { INPUT_PRESERVE_ORDER: 'true' }), /./);
+  assert.equal(provider.count('delete'), 0, 'deleted an original after quota evidence');
+  assert.deepEqual(provider.release.assets.filter(asset => asset.id === 1), before);
+  assert.equal(provider.release.draft, true);
+});
+scenario('labels', 'a real upload failure still fails', { draft: true, hook: ({ kind, subject }) => {
+  if (kind === 'label') return throttled;
+  if (kind === 'upload' && subject === 'z.txt') return [503, { message: 'fixture-upload-failed' }];
+} }, async provider => {
+  failed(await act(provider, { '1/my file.txt': 'data', '2/z.txt': 'new' }, { INPUT_PRESERVE_ORDER: 'true' }), /fixture-upload-failed/);
+  assert.equal(provider.release.draft, true);
+});
+scenario('labels', 'a label response with wrong bytes still fails', { draft: true, hook: onLabel(({ apply, provider }) => {
+  const [status, data] = apply();
+  provider.release.assets[0].digest = `sha256:${'0'.repeat(64)}`;
+  return [status, { ...data, digest: `sha256:${'0'.repeat(64)}` }];
+}) }, async provider => {
+  failed(await act(provider, spaced), /SHA-256 mismatch/);
+  assert.equal(provider.release.draft, true);
+});
+
+// ---- Boolean inputs -----------------------------------------------------
+const yes = ['true', 'True', 'TRUE', ' true ', '\ttRuE\n'];
+const no = ['false', 'False', 'FALSE', ' false '];
+const unknown = ['yes', 'no', 'on', '0', '1', 'truthy', '   '];
+const show = value => (value === undefined ? 'omitted' : JSON.stringify(value));
+// Existing behavior for unrecognized values is retained, but never silent.
+const warned = (result, input, value) => {
+  const matching = result.warnings.filter(text => text.includes(input));
+  assert.equal(matching.length, unknown.includes(value) ? 1 : 0, `warnings for ${input}: ${JSON.stringify(result.warnings)}`);
+};
+for (const value of [undefined, '', ...yes, ...no, ...unknown]) {
+  const input = name => (value === undefined ? {} : { [name]: value });
+  const on = yes.includes(value);
+  scenario('booleans', `draft ${show(value)}`, { exists: false }, async provider => {
+    const result = await act(provider, {}, input('INPUT_DRAFT'));
+    succeeded(result);
+    assert.equal(provider.release.draft, on, on ? 'published a release requested as a draft' : 'left a draft');
+    warned(result, 'draft', value);
+  });
+  scenario('booleans', `prerelease ${show(value)}`, { exists: false }, async provider => {
+    const result = await act(provider, {}, input('INPUT_PRERELEASE'));
+    succeeded(result);
+    assert.equal(provider.release.prerelease, on);
+    warned(result, 'prerelease', value);
+  });
+  scenario('booleans', `overwrite_files ${show(value)}`, { assets: [{ id: 1, name: 'f.txt' }] }, async provider => {
+    const result = await act(provider, file, { INPUT_OVERWRITE_FILES: undefined, ...input('INPUT_OVERWRITE_FILES') });
+    succeeded(result);
+    const replace = on || !value;
+    assert.equal(provider.count('delete'), replace ? 1 : 0);
+    inventory(provider, [['f.txt', replace ? 'data' : 'old f.txt']]);
+    warned(result, 'overwrite_files', value);
+  });
+  scenario('booleans', `fail_on_unmatched_files ${show(value)}`, { exists: false }, async provider => {
+    const result = await act(provider, {}, { INPUT_FILES: 'missing-*', ...input('INPUT_FAIL_ON_UNMATCHED_FILES') });
+    if (on) {
+      failed(result, /does not match any files/);
+      assert.deepEqual(provider.writes, []);
+    } else {
+      succeeded(result);
+      assert.equal(provider.release.draft, false);
+    }
+    warned(result, 'fail_on_unmatched_files', value);
+  });
+}
+scenario('booleans', 'prerelease omitted preserves an existing prerelease', { prerelease: true }, async provider => {
+  succeeded(await act(provider, {}, { INPUT_BODY: 'edited' }));
+  assert.equal(provider.release.prerelease, true);
+});
+
+// ---- Existing release states --------------------------------------------
+scenario('states', 'draft true keeps an existing draft and its renamed asset current', { draft: true }, async provider => {
+  for (const version of ['one', 'two']) {
+    succeeded(await act(provider, { 'a~b.txt': version }, { INPUT_DRAFT: 'true' }));
+    assert.equal(provider.release.draft, true);
+    inventory(provider, [['a.b.txt', version]]);
+  }
+  succeeded(await act(provider, {}, {}));
+  assert.equal(provider.release.draft, false);
+});
+scenario('states', 'immutable release skips a renamed asset', { immutable: true,
+  assets: [{ id: 1, name: 'a.b.txt', label: 'a~b.txt' }] }, async provider => {
+  succeeded(await act(provider, { 'a~b.txt': 'new' }, { INPUT_OVERWRITE_FILES: 'false' }));
+  assert.deepEqual(provider.writes, []);
+});
+scenario('states', 'immutable release refuses replacement before mutation', { immutable: true,
+  assets: [{ id: 1, name: 'a.b.txt', label: 'a~b.txt' }] }, async provider => {
+  failed(await act(provider, { 'a~b.txt': 'new' }, { INPUT_BODY: 'edited' }), /immutable|ambiguous/i);
+  assert.deepEqual(provider.writes, []);
+});
+
+const groups = [...new Set(scenarios.map(row => row.group))];
+for (const group of values.group ?? []) assert.ok(groups.includes(group), `unknown group ${group}`);
+const selected = scenarios.filter(row => !values.group || values.group.includes(row.group));
+// Released defects, keyed by bundle so the record cannot excuse another build.
+// The observed failures must match exactly: a missing one is also an error.
+const { default: known } = await import('./regressions-known.mjs');
+const expected = new Set((known[digest] ?? []).filter(name => selected.some(row => row.name === name)));
+const failures = [];
+async function check({ name, options, body }) {
+  const provider = new Provider(options);
+  await provider.listen();
+  try {
+    await body(provider);
+  } catch (error) {
+    failures.push(name);
+    const trace = provider.trace.map(row => `${row.kind}${row.subject === undefined ? '' : `(${row.subject})`}:${row.status}`);
+    console.log(JSON.stringify({ scenario: name, result: expected.has(name) ? 'known defect' : 'FAIL', reason: error.message.split('\n')[0], trace }));
+  } finally {
+    provider.close();
+  }
+}
+try {
+  const queue = [...selected];
+  await Promise.all(Array.from({ length: 6 }, async () => { while (queue.length) await check(queue.shift()); }));
+} finally {
+  await rm(root, { recursive: true, force: true });
+}
+const unexpected = failures.filter(name => !expected.has(name));
+const repaired = [...expected].filter(name => !failures.includes(name));
+console.log(JSON.stringify({ scenarios: selected.length, passed: selected.length - failures.length,
+  known_defects: failures.length - unexpected.length, unexpected, no_longer_reproduced: repaired }));
+if (unexpected.length || repaired.length) process.exitCode = 1;

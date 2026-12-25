@@ -1,24 +1,43 @@
 name: Committed bundle contracts
+run-name: contracts ${{ inputs.action_ref || 'released version' }}
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      action_ref:
+        description: Full upstream commit SHA; empty selects scripts/released.json
+        type: string
+      regression_groups:
+        description: Space-separated regression groups; empty runs all
+        type: string
   workflow_call:
     inputs:
       action_ref:
         type: string
         required: true
+      regression_groups:
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   loopback:
-    runs-on: ubuntu-latest
+    name: contracts (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
-    env:
-      ACTION_REF: ${{ inputs.action_ref || '76df9a0d4636bcedaa4271df5a97749b18adabf5' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
     steps:
+      # The drivers compare committed bytes. Do not convert line endings on Windows.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
@@ -26,32 +45,32 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Test dispatch and admission invariants
+      - name: Test dispatch, admission and evidence invariants
+        if: runner.os == 'Linux'
         run: |
           python3 -B -m unittest discover -s scripts -p '*_test.py'
           node --test scripts/*.test.cjs
+      - name: Select an immutable revision
+        id: revision
+        env:
+          REQUESTED: ${{ inputs.action_ref }}
+        run: |
+          sha=${REQUESTED:-$(jq -r .sha scripts/released.json)}
+          [[ $sha =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: softprops/action-gh-release
-          ref: ${{ env.ACTION_REF }}
+          ref: ${{ steps.revision.outputs.sha }}
           path: action-under-test
           persist-credentials: false
-      - name: Verify transport, recovery, outputs and resource use
+      # Windows covers filename and input handling. The other drivers use POSIX limits and signals.
+      - name: Run local contract drivers
+        env:
+          ACTION_REF: ${{ steps.revision.outputs.sha }}
+          GROUPS_REQUESTED: ${{ inputs.regression_groups }}
+          CONTRACTS: ${{ runner.os == 'Linux' && 'all' || 'regressions' }}
         run: |
-          node scripts/faults.mjs "$PWD/action-under-test" "$ACTION_REF"
-          limits=()
-          case "$ACTION_REF" in
-            76df9a0d4636bcedaa4271df5a97749b18adabf5|f39143ca084eece81cffc8557e988d388ba44e57) ;;
-            29f7d8d3776b6e2cd9f5e2807e6e230f893b6f62) limits=(--expect-limit 8) ;;
-            *) limits=(--representative --expect-limit 96) ;;
-          esac
-          node scripts/resources.mjs "$PWD/action-under-test" "$ACTION_REF" --csv "${limits[@]}"
-      - name: Check replacement identity and terminal upload refusal
-        if: inputs.action_ref != ''
-        run: node scripts/identity.mjs "$PWD/action-under-test" "$ACTION_REF"
-      - name: Check v3.1 upload receipts, provider integrity and combined step outputs
-        if: inputs.action_ref != '' && inputs.action_ref != 'f39143ca084eece81cffc8557e988d388ba44e57'
-        run: |
-          node scripts/integrity.mjs "$PWD/action-under-test" "$ACTION_REF"
-          node scripts/publication.mjs "$PWD/action-under-test" "$ACTION_REF"
-          node scripts/admission.mjs "$PWD/action-under-test" "$ACTION_REF"
+          read -ra groups <<< "$GROUPS_REQUESTED"
+          node -e 'console.log(process.cwd())' > cwd
+          scripts/contracts.sh "$(<cwd)/action-under-test" "$ACTION_REF" ${groups[@]+"${groups[@]}"}

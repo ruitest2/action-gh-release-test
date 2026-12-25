@@ -19,6 +19,9 @@ on:
         description: SHA-256 of the bundle independently rebuilt and reviewed by the dispatching maintainer
         required: true
         type: string
+      regression_groups:
+        description: Space-separated regression groups; empty runs all
+        type: string
 
 permissions: {}
 jobs:
@@ -59,6 +62,7 @@ jobs:
     uses: ./.github/workflows/loopback.yml
     with:
       action_ref: ${{ inputs.action_ref }}
+      regression_groups: ${{ inputs.regression_groups }}
   verify:
     needs: [assets, lookup, loopback]
     runs-on: ubuntu-latest

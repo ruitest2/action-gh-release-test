@@ -1,13 +1,7 @@
 name: e2e
-run-name: >-
-  ${{ github.event_name == 'workflow_dispatch'
-      && format('e2e-{0}', inputs.action_ref)
-      || format('e2e-{0}', github.ref_name) }}
+run-name: e2e-${{ inputs.action_ref }}
 
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       action_repository:
@@ -15,9 +9,8 @@ on:
         required: true
         default: softprops/action-gh-release
       action_ref:
-        description: Action ref to test
+        description: Upstream commit SHA or release tag to test
         required: true
-        default: v3.0.2
 
 permissions:
   contents: write
@@ -32,12 +25,8 @@ jobs:
           SOURCE: ${{ inputs.action_repository }}
         run: |
           set -euo pipefail
-          tag_name="$GITHUB_REF_NAME"
-          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
-            [[ $GITHUB_REF == refs/heads/main && $SOURCE == softprops/action-gh-release ]]
-            tag_name="ve2e.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
-          fi
-          echo "tag_name=$tag_name" >> "$GITHUB_OUTPUT"
+          [[ $GITHUB_REF == refs/heads/main && $SOURCE == softprops/action-gh-release ]]
+          echo "tag_name=ve2e.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
 
       - name: Check out harness
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -45,7 +34,6 @@ jobs:
           persist-credentials: false
 
       - name: Check out action under test
-        if: github.event_name == 'workflow_dispatch'
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           repository: ${{ inputs.action_repository }}
@@ -55,7 +43,6 @@ jobs:
 
       - name: Verify upstream master provenance and reserve the run tag
         id: reserve
-        if: github.event_name == 'workflow_dispatch'
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         env:
           SOURCE: ${{ inputs.action_repository }}
@@ -80,15 +67,6 @@ jobs:
             assert.deepEqual(await matchingReleases(github, context.repo, tag), []);
             await github.rest.git.createRef({...context.repo, ref:`refs/tags/${tag}`, sha:context.sha});
 
-      - name: Release with pinned baseline
-        id: release_push
-        if: github.event_name == 'push'
-        uses: softprops/action-gh-release@v3.0.2
-        with:
-          files: |
-            test-assets/release-notes.md
-            test-assets/sample-asset.txt
-
       - name: Release with exact ref
         id: release_dispatch
         if: steps.reserve.outcome == 'success'
@@ -107,8 +85,6 @@ jobs:
           ACTION_REF: ${{ inputs.action_ref }}
           ACTION_REPOSITORY: ${{ inputs.action_repository }}
           DISPATCH_OUTCOME: ${{ steps.release_dispatch.outcome }}
-          EVENT_NAME: ${{ github.event_name }}
-          PUSH_OUTCOME: ${{ steps.release_push.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           TAG_NAME: ${{ steps.vars.outputs.tag_name }}
         with:
@@ -119,12 +95,8 @@ jobs:
               writeJsonSummary,
             } = require(`${process.env.GITHUB_WORKSPACE}/scripts/release-harness.js`);
             const { owner, repo } = context.repo;
-            const eventName = process.env.EVENT_NAME;
             const tagName = process.env.TAG_NAME;
-            const releaseOutcome =
-              eventName === "workflow_dispatch"
-                ? process.env.DISPATCH_OUTCOME
-                : process.env.PUSH_OUTCOME;
+            const releaseOutcome = process.env.DISPATCH_OUTCOME;
             const release = await getReleaseByTagOrNull({
               github,
               owner,
@@ -133,15 +105,10 @@ jobs:
             });
 
             const summary = {
-              event_name: eventName,
               run_url: process.env.RUN_URL,
               tag_name: tagName,
-              action_repository:
-                eventName === "workflow_dispatch"
-                  ? process.env.ACTION_REPOSITORY
-                  : "softprops/action-gh-release",
-              action_ref:
-                eventName === "workflow_dispatch" ? process.env.ACTION_REF : "v3.0.2",
+              action_repository: process.env.ACTION_REPOSITORY,
+              action_ref: process.env.ACTION_REF,
               step_outcome: releaseOutcome,
               release: release
                 ? {

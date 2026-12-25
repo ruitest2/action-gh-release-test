@@ -160,7 +160,8 @@ async function run(dir, scenario, { files, originals, remove = [], failure, stor
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const [status, data, headers] = await route(req, Buffer.concat(chunks));
-      res.writeHead(status, { 'content-type': Buffer.isBuffer(data) ? 'application/octet-stream' : 'application/json', ...headers });
+      res.writeHead(status, { 'content-type': Buffer.isBuffer(data) ? 'application/octet-stream' : 'application/json',
+        ...(!gitea && { 'x-github-request-id': 'FIXTURE' }), ...headers });
       res.end(Buffer.isBuffer(data) ? data : JSON.stringify(data));
     } catch (error) {
       violation ??= error;

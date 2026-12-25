@@ -80,7 +80,7 @@ export async function provider(dir, inputs, spec) {
     const url = new URL(req.url, origin);
     const path = url.pathname;
     const reply = (status, body, headers = {}) => {
-      res.writeHead(status, {'content-type':'application/json', ...headers});
+      res.writeHead(status, {'content-type':'application/json','x-github-request-id':'FIXTURE', ...headers});
       res.end(JSON.stringify(body));
     };
     if (checking && path.startsWith('/download/')) {

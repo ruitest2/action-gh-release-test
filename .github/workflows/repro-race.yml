@@ -9,9 +9,8 @@ on:
         required: true
         default: softprops/action-gh-release
       action_ref:
-        description: Action ref to test
+        description: Upstream commit SHA or release tag to test
         required: true
-        default: v3.0.2
       worker_count:
         description: Number of parallel workers to start at the same barrier
         required: true
@@ -164,4 +163,13 @@ jobs:
 
             if (matching.length === 0) {
               core.setFailed(`no releases found for ${tagName}`);
+            }
+
+            // Concurrent publishers are not a supported workflow and may fail. A
+            // worker that reports success must still leave its own asset behind.
+            const succeeded = workerResults.filter((worker) => worker.outcome === "success");
+            if (succeeded.length === 0) core.setFailed("no worker reported success");
+            const present = new Set(matching.flatMap((release) => release.assets.map((asset) => asset.name)));
+            for (const worker of succeeded) {
+              if (!present.has(`asset-${worker.slot}.txt`)) core.setFailed(`worker ${worker.slot} reported success without its asset`);
             }

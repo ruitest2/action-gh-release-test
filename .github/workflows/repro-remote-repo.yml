@@ -11,9 +11,8 @@ on:
         required: true
         default: softprops/action-gh-release
       action_ref:
-        description: Action ref to test
+        description: Upstream commit SHA or release tag to test
         required: true
-        default: v3.0.2
       release_repository:
         description: Dedicated remote repository used for disposable releases
         required: true
