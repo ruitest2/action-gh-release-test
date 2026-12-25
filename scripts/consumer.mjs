@@ -14,7 +14,7 @@ const repo = 'ruitest2/action-gh-release-test';
 const [checkout, sha, ...requested] = process.argv.slice(2);
 const token = process.env.GITHUB_TOKEN;
 assert.ok(token, 'GITHUB_TOKEN with contents: write on the testbed is required');
-const { bundle, digest, manifestDigest } = await load(checkout, sha);
+const { bundle, digest, manifestDigest, strict } = await load(checkout, sha);
 const windows = process.platform === 'win32';
 const run = `consumer-${process.env.GITHUB_RUN_ID ?? `local${Date.now()}`}-${process.env.GITHUB_RUN_ATTEMPT ?? 1}-${process.platform}`;
 
@@ -150,8 +150,12 @@ const lanes = {
     for (const asset of JSON.parse(published.outputs.assets)) assert.ok(asset.browser_download_url.includes(`/download/${tag}/`), asset.browser_download_url);
     const before = await verify(id, { 'a.txt': 'two', 'b.txt': 'b' });
     const kept = await action(tag, { 'files/a.txt': 'three' }, { INPUT_OVERWRITE_FILES: 'no', INPUT_NAME: '' });
-    passed(kept);
-    assert.equal(kept.outputs.assets, '[]');
+    // Either way, an unsupported value never enables replacement.
+    if (strict) assert.equal(kept.code, 1, 'accepted overwrite_files: no');
+    else {
+      passed(kept);
+      assert.equal(kept.outputs.assets, '[]');
+    }
     assert.equal((await verify(id, { 'a.txt': 'two', 'b.txt': 'b' })).get('a.txt').id, before.get('a.txt').id);
     // Absolute wall time: a paired comparison cannot show a delay both builds share.
     return { createMs: created.wallMs, publishMs: published.wallMs };

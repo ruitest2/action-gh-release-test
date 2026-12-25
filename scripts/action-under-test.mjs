@@ -25,7 +25,9 @@ export async function load(checkout, sha) {
   assert.match(manifest.toString(),
     /^runs:\s*\n\s+using:\s*['"]?node24['"]?\s*\n\s+main:\s*['"]?dist\/index\.js['"]?\s*$/m);
   const bundle = await committed('dist/index.js');
-  return { bundle, digest: sha256(bundle), manifestDigest: sha256(manifest) };
+  // v3.2.0 documents that it rejects unsupported values. Earlier versions treat them as false.
+  const strict = manifest.includes('Must be true or false.');
+  return { bundle, digest: sha256(bundle), manifestDigest: sha256(manifest), strict };
 }
 
 export async function invoke(dir, bundlePath, { origin, repo, tag, inputs }) {

@@ -118,6 +118,10 @@ export async function provider(dir, inputs, spec) {
       const headers = page * 100 < all.length ? {link:`<${origin}${assets}?per_page=100&page=${page+1}>; rel="next"`} : {};
       return reply(200,all.slice((page-1)*100,page*100).map(info),headers);
     }
+    if (method === 'GET' && path.startsWith(base + '/assets/')) {
+      const record = records.get(Number(path.split('/').at(-1)));
+      return record ? reply(200,info(record)) : reply(404,{message:'Not Found'});
+    }
     let op, item, name, file, sha, size, original;
     if (method === 'POST' && path === assets) {
       name = url.searchParams.get('name');
