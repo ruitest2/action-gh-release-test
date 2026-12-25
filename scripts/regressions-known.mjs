@@ -103,12 +103,16 @@ const v310 = [
   'publish/uncertain: state unreadable',
   'publish/uncertain: tag changed',
   'publish/uncertain: target changed',
+  'states/an update does not unpublish a release, draft ""',
+  'states/an update does not unpublish a release, draft "true"',
   'states/replace and label assets through a former repository name',
   'states/draft true keeps an existing draft and its renamed asset current',
 ];
 
 export default {
   '2e3cc39bec85a3225c3e8aa0f689b01a2b50fe578c555ba76de99527308fe3cd': [ // v3.1.1
+    'states/an update does not unpublish a release, draft ""',
+    'states/an update does not unpublish a release, draft "true"',
     'publish/overlapping request loses to another publisher',
     'states/replace and label assets through a former repository name',
   ],

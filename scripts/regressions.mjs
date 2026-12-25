@@ -549,6 +549,18 @@ scenario('states', 'replace and label assets through a former repository name', 
     assert.equal(provider.release.assets[0].label, 'my file.txt');
   }
 });
+// GitHub turns a published release into a draft when an update sends draft: true.
+const publishedMeanwhile = { draft: true, hook: ({ kind, provider, nth }) => {
+  if (provider.published && provider.release.draft) provider.reverted = true;
+  if (kind === 'edit' && nth === 1) { provider.release.draft = false; provider.published = true; }
+} };
+for (const draft of ['', 'true']) {
+  scenario('states', `an update does not unpublish a release, draft ${show(draft)}`, publishedMeanwhile, async provider => {
+    succeeded(await act(provider, file, { INPUT_BODY: 'edited', INPUT_DRAFT: draft }));
+    assert.ok(provider.published && !provider.reverted, 'a published release became a draft');
+    assert.equal(provider.release.draft, false);
+  });
+}
 scenario('states', 'a refused redirect deletes nothing', { former, assets: [{ id: 1, name: 'f.txt' }],
   hook: ({ kind, apply }) => {
     const [status, data] = apply();
