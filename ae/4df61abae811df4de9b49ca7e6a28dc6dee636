@@ -1,0 +1,16 @@
+scripts/merge_gate.py
+  h_9df9c32c3f321d 68-70
+scripts/merge_gate_test.py
+  h_9df9c32c3f321d 63,67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ae4df61abae811df4de9b49ca7e6a28dc6dee636",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
