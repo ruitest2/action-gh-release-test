@@ -1,0 +1,16 @@
+.github/workflows/draft-visibility.yml
+  h_9df9c32c3f321d 1-32
+scripts/draft-visibility.mjs
+  h_9df9c32c3f321d 1-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8877d1130cf5ad522d9df33ed92352659460ac69",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
