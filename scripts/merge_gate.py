@@ -65,6 +65,9 @@ def verdict(pr, behind, checks, statuses, head, required):
     # GitHub reports missing reviews and other protection rules here.
     if pr["mergeable"] is None or pr["mergeable_state"] == "unknown":
         return WAIT, "GitHub is still computing mergeability"
+    if pr["mergeable_state"] == "unstable":
+        # Lags for a few seconds after the last check. Wait for "clean"; never merge in this state.
+        return WAIT, "GitHub still reports an unfinished or failed check"
     if pr["mergeable"] is not True or pr["mergeable_state"] != "clean":
         return STOP, f"GitHub reports merge state {pr['mergeable_state']}"
     return READY, f"{len(latest)} checks passed on {head}"

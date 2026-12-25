@@ -60,10 +60,11 @@ class Verdict(unittest.TestCase):
         self.assertEqual(self.judge(state="closed"), STOP)
         self.assertEqual(self.judge(merged=True), STOP)
         self.assertEqual(self.judge(draft=True), STOP)
-        for state in ("blocked", "behind", "dirty", "unstable"):
+        for state in ("blocked", "behind", "dirty", "draft", "has_hooks"):
             self.assertEqual(self.judge(mergeable_state=state), STOP, state)
         self.assertEqual(self.judge(mergeable=False), STOP)
         self.assertEqual(self.judge(mergeable=None), WAIT)
+        self.assertEqual(self.judge(mergeable_state="unstable"), WAIT)
 
     def test_commit_statuses_count(self):
         self.assertEqual(self.judge(statuses=[{"context": "dco", "state": "success"}]), READY)
