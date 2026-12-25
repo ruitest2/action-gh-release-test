@@ -106,7 +106,8 @@ const server = createServer(async (req, res) => {
       const patch = await readJson();
       assert.equal(patch.body, 'updated');
       assert.equal(patch.tag_name, tag);
-      assert.equal(patch.draft, true);
+      // v3.2.0 leaves draft out, so an update cannot unpublish a release. Never publish here.
+      assert.notEqual(patch.draft, false);
       requests.push(`update-${canonical}`);
       return send(200, { ...release(matches.find(node => node.databaseId === canonical)), ...patch });
     }
