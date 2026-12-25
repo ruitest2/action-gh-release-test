@@ -22,9 +22,9 @@ jobs:
       TAG_NAME: v363.${{ github.run_id }}.${{ github.run_attempt }}
       SEEDED_NAME: Seeded Fancy Name
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: ${{ inputs.action_repository }}
           ref: ${{ inputs.action_ref }}
@@ -36,7 +36,7 @@ jobs:
 
       - name: Seed release with custom name
         id: seed
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           TAG_NAME: ${{ env.TAG_NAME }}
           SEEDED_NAME: ${{ env.SEEDED_NAME }}
@@ -64,7 +64,7 @@ jobs:
 
       - name: Assert seeded release was reused
         if: always()
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           SEEDED_NAME: ${{ env.SEEDED_NAME }}
           SEEDED_RELEASE_ID: ${{ steps.seed.outputs.release_id }}
@@ -112,7 +112,7 @@ jobs:
 
       - name: Cleanup release and tag
         if: always()
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           TAG_NAME: ${{ env.TAG_NAME }}
         with:
