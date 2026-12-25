@@ -113,7 +113,7 @@ Qualify what consumers run: `dist/index.js` and `action.yml` at the exact commit
 | Level | When | What | Cost |
 | --- | --- | --- | --- |
 | 1. Pull request | Every upstream PR, including forks and Dependabot | Unit tests, reproducible bundle, all local contract drivers | About 2 min, no live writes |
-| 2. Upstream master | Daily, or by dispatch | `consumer.yml`: contracts and four live lanes on three platforms: renamed assets, file patterns, publication, and targets (`repository` with an explicit token, drafts without a tag, `fail_on_existing_release`). Skips a repeat of the same bundle and harness in a week | 1 run |
+| 2. Upstream master | Daily, or by dispatch | `consumer.yml`: contracts and four live lanes on three platforms: renamed assets, file patterns, publication, and targets (`repository` with an explicit token, drafts without a tag, `fail_on_published_release`). Skips a repeat of the same bundle and harness in a week | 1 run |
 | 3. Changed area | Before relying on a risky change | `qualify.py "$SHA" --affected-since "$BASE"` | The cases for the changed files |
 | 4. Release | Once per final bundle | Full matrix, then the smoke on the final commit. Add `--suite policy` when tag, publication or permission handling changed | 33 cases, less what is reused |
 | 5. Performance | Only when transfer, scheduling or resource code changed | [Paired comparison](#performance-gate) with the released version | 1 hosted run; live campaigns need a stated question and a stop rule first |

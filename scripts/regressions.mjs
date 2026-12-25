@@ -373,7 +373,7 @@ const overlap = [422, { message: 'Validation Failed',
 const overtaken = { hook: onPublish(({ provider }) => { provider.release.draft = false; return overlap; }) };
 publishing('overlapping request loses to another publisher', overtaken, async provider => published(provider, await act(provider, file), 1));
 if (strict) publishing('overlapping request reports the other release when asked', overtaken, async provider => {
-  failed(await act(provider, file, { INPUT_FAIL_ON_EXISTING_RELEASE: 'true' }), /already has a published release/);
+  failed(await act(provider, file, { INPUT_FAIL_ON_PUBLISHED_RELEASE: 'true' }), /already has a published release/);
   assert.equal(provider.count('publish'), 1);
 });
 publishing('recovers an immutable publication', { hook: onPublish(({ nth, apply, provider }) => {

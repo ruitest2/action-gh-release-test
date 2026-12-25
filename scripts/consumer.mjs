@@ -166,7 +166,7 @@ const lanes = {
   // Target another repository by input, then the v3.2.0 rules for existing releases.
   async targets(tag) {
     const elsewhere = { GITHUB_REPOSITORY: 'softprops/action-gh-release', INPUT_REPOSITORY: repo, INPUT_TARGET_COMMITISH: 'main' };
-    const guard = strict && { INPUT_FAIL_ON_EXISTING_RELEASE: 'true' };
+    const guard = strict && { INPUT_FAIL_ON_PUBLISHED_RELEASE: 'true' };
     const draft = await action(tag, { 'files/a.txt': 'one' }, { ...elsewhere, ...guard, INPUT_DRAFT: 'true' });
     passed(draft);
     const published = await action(tag, { 'files/a.txt': 'two' }, { ...elsewhere, ...guard });
