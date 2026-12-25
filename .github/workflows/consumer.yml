@@ -1,0 +1,119 @@
+name: Consumer check
+run-name: consumer ${{ inputs.action_ref || 'upstream master' }}
+
+# Small live check of trusted upstream master. The schedule does nothing when this
+# week already verified the same bundle, manifest and harness.
+on:
+  schedule:
+    - cron: '23 6 * * *'
+  workflow_dispatch:
+    inputs:
+      action_ref:
+        description: Full upstream master-history SHA; empty selects master
+        type: string
+      lanes:
+        description: Space-separated live lanes (names globs publish); empty runs all
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: consumer-live
+  cancel-in-progress: false
+
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.revision.outputs.sha }}
+      key: ${{ steps.revision.outputs.key }}
+      run: ${{ github.event_name == 'workflow_dispatch' || steps.seen.outputs.cache-hit != 'true' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Resolve an immutable master revision
+        id: revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ inputs.action_ref }}
+        run: |
+          sha=${REQUESTED:-$(gh api repos/softprops/action-gh-release/commits/master --jq .sha)}
+          [[ $sha =~ ^[0-9a-f]{40}$ ]]
+          status=$(gh api "repos/softprops/action-gh-release/compare/$sha...master?per_page=1" --jq .status)
+          [[ $status == ahead || $status == identical ]]
+          digest() { gh api -H 'accept: application/vnd.github.raw' "repos/softprops/action-gh-release/contents/$1?ref=$sha" | sha256sum | cut -c1-16; }
+          harness=$(git ls-files -s scripts docs/github-asset-names.json .github/workflows/consumer.yml .github/workflows/loopback.yml | sha256sum | cut -c1-16)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "key=consumer-$(digest dist/index.js)-$(digest action.yml)-$harness-$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - name: Look for this week's evidence
+        id: seen
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: consumer-evidence.json
+          key: ${{ steps.revision.outputs.key }}
+          lookup-only: true
+
+  contracts:
+    needs: select
+    if: needs.select.outputs.run == 'true'
+    uses: ./.github/workflows/loopback.yml
+    with:
+      action_ref: ${{ needs.select.outputs.sha }}
+
+  live:
+    needs: select
+    if: needs.select.outputs.run == 'true'
+    name: live (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      max-parallel: 1 # One writer at a time keeps listings and rate limits predictable.
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: softprops/action-gh-release
+          ref: ${{ needs.select.outputs.sha }}
+          path: action-under-test
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Create, rerun, publish and clean up owned releases
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.select.outputs.sha }}
+          LANES: ${{ inputs.lanes }}
+        run: |
+          read -ra lanes <<< "$LANES"
+          node scripts/consumer.mjs "$(node -p 'process.cwd()')/action-under-test" "$SHA" ${lanes[@]+"${lanes[@]}"}
+
+  record:
+    needs: [select, contracts, live]
+    if: github.event_name == 'schedule' || inputs.lanes == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          SHA: ${{ needs.select.outputs.sha }}
+          KEY: ${{ needs.select.outputs.key }}
+        run: jq -n --arg sha "$SHA" --arg key "$KEY" --arg run "$GITHUB_RUN_ID" '$ARGS.named' > consumer-evidence.json
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: consumer-evidence.json
+          key: ${{ needs.select.outputs.key }}

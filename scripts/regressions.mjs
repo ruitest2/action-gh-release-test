@@ -13,7 +13,7 @@ import { invoke, load, sha256 } from './action-under-test.mjs';
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { group: { type: 'string', multiple: true } } });
 const [checkout, sha] = positionals;
 assert.equal(positionals.length, 2,
-  'usage: node scripts/regressions.mjs /absolute/action-checkout FULL_COMMIT_SHA [--group names|publish|labels|booleans|states]...');
+  'usage: node scripts/regressions.mjs /absolute/action-checkout FULL_COMMIT_SHA [--group names|publish|labels|booleans|states|globs]...');
 const { bundle, digest } = await load(checkout, sha);
 console.log(JSON.stringify({ sha, node: process.version, platform: process.platform, bundle_sha256: digest }));
 
@@ -463,6 +463,29 @@ scenario('states', 'immutable release refuses replacement before mutation', { im
   failed(await act(provider, { 'a~b.txt': 'new' }, { INPUT_BODY: 'edited' }), /immutable|ambiguous/i);
   assert.deepEqual(provider.writes, []);
 });
+
+// ---- File patterns ------------------------------------------------------
+const tree = { 'a.zip': '', 'b.zip': '', 'notes.txt': '', '[lit].txt': '', 'app-1.zip': '', 'app-2.zip': '', 'app-10.zip': '',
+  'n1.bin': '', 'n01.bin': '', 'n3.bin': '', 'n03.bin': '', 'dist/x.txt': '', 'dist/deep/y.txt': '', 'dist/.hidden': '' };
+const pattern = (files, expected, note = '') => scenario('globs', `${files.replaceAll('\n', ' + ')}${note}`, { draft: true, github: false },
+  async provider => {
+    const paths = Object.fromEntries(Object.keys(tree).map(name => [`${name.includes('/') ? '' : './'}${name}`, name]));
+    succeeded(await act(provider, paths, { INPUT_DRAFT: 'true', INPUT_FILES: files, INPUT_FAIL_ON_UNMATCHED_FILES: 'true' }));
+    assert.deepEqual(provider.release.assets.map(asset => asset.name).sort(), [...expected].sort());
+  });
+pattern('a.zip', ['a.zip']);
+pattern('{a,b}.zip', ['a.zip', 'b.zip']);
+pattern('app-{1..2}.zip', ['app-1.zip', 'app-2.zip']);
+pattern('app-*.zip\napp-1.zip', ['app-1.zip', 'app-2.zip', 'app-10.zip'], ' overlapping');
+pattern('n{1..3..2}.bin', ['n1.bin', 'n3.bin']);
+pattern('n{01..3..2}.bin', ['n01.bin', 'n03.bin']);
+// Bash pads a range when an endpoint is padded, not the increment. v3.1.0 did.
+pattern('n{1..10..02}.bin', ['n1.bin', 'n3.bin'], ' follows Bash padding');
+pattern('dist/**', ['x.txt', 'y.txt', '.hidden']);
+pattern('dist/*.txt', ['x.txt']);
+pattern('[[]lit].txt', ['[lit].txt'], ' literal bracket on every platform');
+pattern(windows ? 'dist\\deep\\*.txt' : 'dist/deep/*.txt', ['y.txt'], ' native separators');
+if (!windows) pattern('\\[lit\\].txt', ['[lit].txt'], ' POSIX escape');
 
 const groups = [...new Set(scenarios.map(row => row.group))];
 for (const group of values.group ?? []) assert.ok(groups.includes(group), `unknown group ${group}`);
