@@ -92,6 +92,7 @@ const v310 = [
   'publish/first request commits late and the second is rejected',
   'publish/lost response, applied',
   'publish/lost response, not applied',
+  'publish/overlapping request loses to another publisher',
   'publish/persistent 502 is bounded',
   'publish/recovers an immutable publication',
   'publish/response cut off in the body, applied',
@@ -108,6 +109,7 @@ const v310 = [
 
 export default {
   '2e3cc39bec85a3225c3e8aa0f689b01a2b50fe578c555ba76de99527308fe3cd': [ // v3.1.1
+    'publish/overlapping request loses to another publisher',
     'states/replace and label assets through a former repository name',
   ],
   '7d835dc71b530e3f4b027b86ac086ec9ed68ee9e711d1c97138fe929e13bf369': [...v310, 'globs/n{1..10..02}.bin follows Bash padding'], // v3.1.0
