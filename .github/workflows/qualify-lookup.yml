@@ -38,7 +38,7 @@ jobs:
       BASELINE_REF: 8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4, before metadata-only lookup
       TAG_NAME: qualify-lookup-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Select immutable action ref
@@ -49,7 +49,7 @@ jobs:
           if [[ -z $ref && $GITHUB_EVENT_NAME == pull_request ]]; then ref=$BASELINE_REF; fi
           [[ $ref =~ ^[0-9a-f]{40}$ ]]
           echo "ACTION_REF=$ref" >> "$GITHUB_ENV"
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: softprops/action-gh-release
           ref: ${{ env.ACTION_REF }}
