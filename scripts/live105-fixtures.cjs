@@ -1,3 +1,4 @@
+// Archived v3.1.0 replacement campaign with frozen pins. Not part of a normal release.
 const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
 const fs = require('node:fs');

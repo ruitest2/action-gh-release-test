@@ -84,7 +84,9 @@ Run all three rotations (24 runs). Inspect step durations for GitHub (24 files a
 
 When a live Gitea timing differs, retain the original score. Run `gh workflow run compare-gitea.yml -R ruitest2/action-gh-release-test --ref main -f action_ref="$SHA"` to distinguish runner and image setup from action execution. It pulls each version once on its own runner, alternates the released version and the candidate across six rounds and starts a fresh Gitea container for each sample. `Gitea sample` logs report microseconds from setup through verified cleanup. Creation and overwrite must each pass the paired wall-time rule above. The full lifecycle includes container startup, so it is printed as `Gitea diagnostic` and never fails the run; maintainers approved this for v3.1.0. This does not replace cold-run results.
 
-### Frozen v3.1.0 live 105-file check
+### Archived campaign: v3.1.0 live 105-file replacement
+
+This campaign is closed and is **not part of a normal release**. `live105.yml` and `scripts/live105*` still run, but only with their frozen v3.0.6, pre-release and v3.1.0 pins; they do not follow `released.json` and cannot measure a new candidate. The results and the accepted policy are in the [v3.1.0 journal](docs/action-gh-release-3.1.0-journal.md#preregistered-bulk-series--complete-december-1617-2026). The instructions below are kept for replaying that evidence.
 
 For the final dual-policy assessment use `python3 -B scripts/live105.py --with-frozen --execute NEW_DIRECTORY`. This adds one exact frozen eight-slot control per pair, alternates the two controls around the candidate and preserves the hour-long bulk exclusion. Never mix profiles or resume a different harness. `scripts/live105-score.py` reports the original verdict and exit code unchanged. The separate **proposed** live result requires original creation gates, changed replacement against frozen using the same comparisons, and median candidate active time divided by its per-run `(sum(DELETE) + sum(upload POST)) / 8` floor at most 1.25. Include complete per-phase results, including failed comparisons. Neither result waives any other gate.
 

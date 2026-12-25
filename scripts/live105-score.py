@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Score one complete interleaved live105 JSONL ledger, without contacting GitHub."""
+"""Score one complete interleaved live105 JSONL ledger, without contacting GitHub.
+
+Archived v3.1.0 replacement campaign with frozen pins. Not part of a normal release."""
 import json
 import math
 import re
