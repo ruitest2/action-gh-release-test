@@ -139,6 +139,10 @@ Use Python 3.9+, an authenticated `gh`, and a clean checkout of testbed `main`. 
 
 A failed case, a missing receipt or a cleanup error stops qualification. Read the original run before dispatching again, and keep the first result in the journal. The `isolated` group needs an idle testbed.
 
+## Merging
+
+`python3 scripts/merge_gate.py owner/repo NUMBER FULL_HEAD_SHA` merges a reviewed PR of either repository. It waits for every required check on that exact head, stops on any failure, a changed head or an outdated base, and reads everything again directly before merging. `--dry-run` only judges. Reviews and branch protection still apply. Do not replace it with `gh pr checks --watch`: a filtered error or a gap between two runs can look like success.
+
 ## Upload integrity gate
 
 `scripts/contracts.sh` runs every local driver and is part of levels 1 and 2. Repeat it on a clean checkout of the final commit. The integrity server keeps submitted payloads independent from response metadata, then checks downloads, IDs, diagnostics and mutation counts. A failed POST is not a receipt even if a stale list shows identical bytes. A real receipt may have no digest; a confirmed SHA-256 mismatch fails.
