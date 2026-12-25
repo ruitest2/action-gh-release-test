@@ -63,6 +63,7 @@ class Provider {
     const { release } = this;
     if (path === '/graphql') return ['discover', () => [200, { data: { repository: { releases: {
       nodes: release ? [{ databaseId: release.id, tagName: release.tag_name }] : [], pageInfo: { hasNextPage: false, endCursor: null } } } } }]];
+    if (path === `${base}/generate-notes`) return ['notes', () => [200, { name: tag, body: 'generated notes' }]];
     if (path === `${base}/tags/${tag}`) return ['lookup', () => (release && !release.draft ? [200, this.view()] : [404, { message: 'Not Found' }])];
     if (method === 'POST' && path === base) return ['create', () => {
       assert.ok(!release, 'second release created');
@@ -508,9 +509,17 @@ scenario('booleans', 'a long unrecognized value is not printed', { exists: false
   else warned(result, 'prerelease', 'yes');
 });
 if (strict) {
-  scenario('inputs', 'empty files with strict matching fails first', {}, async provider => {
-    failed(await act(provider, {}, { INPUT_FILES: '', INPUT_FAIL_ON_UNMATCHED_FILES: 'true' }), /files has no patterns/);
-    assert.deepEqual(provider.trace, []);
+  scenario('inputs', 'empty files with strict matching warns', { exists: false }, async provider => {
+    const result = await act(provider, {}, { INPUT_FILES: '', INPUT_FAIL_ON_UNMATCHED_FILES: 'true' });
+    succeeded(result);
+    assert.match(result.warnings.join(), /files is empty/);
+    assert.equal(provider.release.draft, false);
+  });
+  scenario('inputs', 'generated notes replace an unreadable body_path', { exists: false }, async provider => {
+    const result = await act(provider, {}, { INPUT_BODY_PATH: 'missing.md', INPUT_GENERATE_RELEASE_NOTES: 'true' });
+    succeeded(result);
+    assert.match(result.warnings.join(), /body_path/);
+    assert.equal(provider.release.body, 'generated notes');
   });
   scenario('inputs', 'a release without files still works', { exists: false }, async provider => {
     succeeded(await act(provider));
