@@ -1,0 +1,18 @@
+TESTS.md
+  h_9df9c32c3f321d 116
+scripts/consumer.mjs
+  h_9df9c32c3f321d 169
+scripts/regressions.mjs
+  h_9df9c32c3f321d 376
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "29a5c9d77d041b6e660a88fd8a357cc38b5c9fc8",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
