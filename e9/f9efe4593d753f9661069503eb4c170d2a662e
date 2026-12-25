@@ -1,0 +1,24 @@
+TESTS.md
+  h_9df9c32c3f321d 74,103,105,107
+archive/replacement-lab/README.md
+  h_9df9c32c3f321d 1-19
+archive/replacement-lab/run.mjs
+  h_9df9c32c3f321d 7,14,31,33-35
+docs/action-gh-release-3.1.0-journal.md
+  h_9df9c32c3f321d 285,350
+scripts/admission.mjs
+  h_9df9c32c3f321d 11
+scripts/compare-replacements.mjs
+  h_9df9c32c3f321d 1-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e9f9efe4593d753f9661069503eb4c170d2a662e",
+  "prompts": {},
+  "humans": {
+    "h_9df9c32c3f321d": {
+      "author": "Rui Chen <rui@chenrui.dev>"
+    }
+  }
+}
