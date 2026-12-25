@@ -38,7 +38,7 @@ jobs:
     steps:
       # The drivers compare committed bytes. Do not convert line endings on Windows.
       - run: git config --global core.autocrlf false
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -58,7 +58,7 @@ jobs:
           sha=${REQUESTED:-$(jq -r .sha scripts/released.json)}
           [[ $sha =~ ^[0-9a-f]{40}$ ]]
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: softprops/action-gh-release
           ref: ${{ steps.revision.outputs.sha }}

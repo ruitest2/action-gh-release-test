@@ -31,7 +31,7 @@ jobs:
       tag_name: ${{ steps.vars.outputs.tag_name }}
     steps:
       - name: Refuse a pre-existing fixture before starting any writers
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const assert = require('node:assert/strict');
@@ -55,9 +55,9 @@ jobs:
       matrix:
         slot: [1, 2]
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ inputs.action_repository }}
           ref: ${{ inputs.action_ref }}
@@ -113,7 +113,7 @@ jobs:
       - uploader
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Download worker outcomes
@@ -124,7 +124,7 @@ jobs:
           pattern: uploader-*
 
       - name: Verify both receipts, canonical release and downloaded bytes
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           EXPECTED_DISPLAY_NAME: ${{ inputs.expected_display_name }}
           TAG_NAME: ${{ needs.prepare.outputs.tag_name }}
@@ -133,7 +133,7 @@ jobs:
 
       - name: Remove this run's releases (including drafts) and tag; verify absence
         if: always() && needs.prepare.result == 'success'
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           TAG: ${{ needs.prepare.outputs.tag_name }}
         with:

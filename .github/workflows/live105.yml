@@ -40,10 +40,10 @@ jobs:
       SINGLE_WAVE: ${{ inputs.single_wave }}
       TAG_NAME: ${{ inputs.single_wave && 'perf12' || 'perf105' }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: softprops/action-gh-release
           ref: ${{ inputs.action_ref }}
@@ -51,7 +51,7 @@ jobs:
           persist-credentials: false
       - name: Verify admission and reserve unique fixture
         id: reserve
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const {data} = await github.rest.actions.listWorkflowRuns({...context.repo, workflow_id:'live105.yml', per_page: 100});
@@ -64,7 +64,7 @@ jobs:
             }
             await require('./scripts/live105.cjs').reserve(github, context);
       - name: Create and verify every asset
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           INPUT_TOKEN: ${{ github.token }}
         with:
@@ -73,14 +73,14 @@ jobs:
         run: sleep 61
       - name: Replace and verify every asset
         id: replace
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           INPUT_TOKEN: ${{ github.token }}
         with:
           script: await require('./scripts/live105.cjs').measure('replace', github, context)
       - name: Verify owned cleanup and emit timings
         if: always() && steps.reserve.outcome == 'success'
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           REPLACED: ${{ steps.replace.outcome }}
         with:
