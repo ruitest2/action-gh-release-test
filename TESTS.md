@@ -15,11 +15,18 @@ Only after admission does the asset contract receive a run-scoped testbed `conte
 
 Admission checks the installation's REST budget before validating the pinned candidate. The three-platform suite uses more than 100 requests for asset downloads and inventory checks alone. Leave 400 requests for the complete run, cleanup and unrelated activity. If below that floor, the job waits once for a reset within 15 minutes, then checks again. For longer waits, dispatch after the reported reset. This is a preflight, not a reservation: avoid overlapping large suites. On a cleanup failure, inspect only the exact `qual-assets-<run>-<attempt>-<os>-latest` fixtures, confirm the recorded tag target and release ID before removal and verify absence of both.
 
-The sole non-master candidate exception is [maintenance PR #918](https://github.com/softprops/action-gh-release/pull/918). It requires the reviewed PR number, repository, dispatcher, two specific maintainer commits, v3.0.6 base, tree, bundle SHA-256 and an unchanged `maintenance/3.0.x` tip. Release qualification on master is unchanged. Run the identity, transport, creation, streaming and platform checks on this line. Do not apply v3.1-only lifecycle output, prepublication integrity or scheduler assertions to the legacy runtime.
-
 # Local transport, recovery and resource checks
 
-`loopback.yml` runs both drivers against pinned v3.0.6 on testbed PRs and main, or the admitted SHA in `candidate.yml`. Check the final output file against the server state, including draft creation, publication, generated notes, append, multiline, empty and truncated bodies. Older bundles retain the original output contract; `created`, `tag_name` and `body` are asserted when declared by the checked-in manifest.
+`loopback.yml` runs [`scripts/contracts.sh`](scripts/contracts.sh) on every testbed push and PR against the version in [`scripts/released.json`](scripts/released.json), and against the admitted SHA in `candidate.yml`. Dispatch it by hand for merged master or a tag's peeled commit; it uses no credentials. Update `released.json` in the PR that records a release. All seven drivers run: `faults`, `identity`, `integrity`, `publication`, `admission`, `resources` and `regressions`. Windows runs `regressions` only, because the others use POSIX limits and signals.
+
+```bash
+scripts/contracts.sh "$ABSOLUTE_ACTION_CHECKOUT" "$SHA"            # every driver
+node scripts/regressions.mjs "$ABSOLUTE_ACTION_CHECKOUT" "$SHA" --group names --group publish
+```
+
+`regressions` pairs each hazard with the ordinary workflow it must not break. Its filename expectations are [recorded from GitHub](docs/github-asset-names.json), not computed. [`regressions-known.mjs`](scripts/regressions-known.mjs) lists the defects of published bundles by digest. The run fails if a listed defect is missing or another one appears, so the list cannot excuse a new build. Never add an unreleased candidate to it.
+
+Check the final output file against the server state, including draft creation, publication, generated notes, append, multiline, empty and truncated bodies. Older bundles retain the original output contract; `created`, `tag_name` and `body` are asserted when declared by the checked-in manifest.
 
 Run with Node 24 from the testbed on an isolated host with **trusted** source. No GitHub credential is needed. Both drivers verify the supplied full SHA and committed bundle; neither rebuilds it. They run the action against disposable loopback fixtures with synthetic tokens. A clean child environment is not a sandbox.
 

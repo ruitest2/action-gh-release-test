@@ -9,9 +9,8 @@ on:
         required: true
         default: softprops/action-gh-release
       action_ref:
-        description: Action ref to test
+        description: Upstream commit SHA or release tag to test
         required: true
-        default: v3.0.2
       draft_mode:
         description: Whether the action should keep the seeded draft or publish it after reuse
         required: true
@@ -123,6 +122,13 @@ jobs:
             ) {
               core.setFailed("existing draft release was not reused with the expected draft state");
             }
+
+      - name: Require a successful action step
+        if: always()
+        env:
+          OUTCOME: ${{ inputs.draft_mode == 'keep' && steps.release_keep.outcome || steps.release_publish.outcome }}
+        shell: bash
+        run: '[[ $OUTCOME == success ]]'
 
       - name: Cleanup releases and tag
         if: always()

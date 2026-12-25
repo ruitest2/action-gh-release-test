@@ -25,14 +25,7 @@ module.exports = async function admit(github, context, attempt = process.env.GIT
     assert.equal(branch.repo.id, 204253808);
     assert.equal(branch.repo.full_name, 'softprops/action-gh-release');
   }
-  // Exception for one reviewed maintenance PR, not a branch-name allowlist.
-  const patch = request.base.ref === 'maintenance/3.0.x';
-  if (patch) {
-    assert.equal(pr, '918');
-    assert.equal(base, '76df9a0d4636bcedaa4271df5a97749b18adabf5');
-    assert.equal(head, 'f39143ca084eece81cffc8557e988d388ba44e57');
-    assert.equal(digest, '22b548d5f715b65b76e15df496109172a42a40d2aff33ab254ef6844f49c0a94');
-  } else assert.equal(request.base.ref, 'master');
+  assert.equal(request.base.ref, 'master');
   assert.equal(request.base.sha, base);
   assert.equal(request.head.sha, head);
   const {data: comparison} = await repos.compareCommitsWithBasehead({...upstream, basehead: `${base}...${head}`, per_page: 1});
@@ -40,15 +33,7 @@ module.exports = async function admit(github, context, attempt = process.env.GIT
   // GitHub does not allow self-approval. A deliberate dispatch attests to
   // local review of a maintainer's own single commit, not to a GitHub review.
   const {data: commit} = await repos.getCommit({...upstream, ref: head});
-  if (patch) {
-    const first = 'e33abae0738ea799cb601ee6630204fa479c237a';
-    assert.equal(commit.commit.tree.sha, '333c7d1ae5da470e9d1c4f587c938704fd54ec26');
-    assert.deepEqual(commit.parents.map(p => p.sha), [first]);
-    const {data: backport} = await repos.getCommit({...upstream, ref:first});
-    assert.deepEqual(backport.parents.map(p => p.sha), [base]);
-    assert.equal(backport.author?.id, request.user.id);
-    assert.equal(backport.committer?.id, request.user.id);
-  } else assert.deepEqual(commit.parents.map(p => p.sha), [base], 'expected a single commit on current master');
+  assert.deepEqual(commit.parents.map(p => p.sha), [base], 'expected a single commit on current master');
   assert.equal(commit.author?.id, request.user.id);
   assert.equal(commit.committer?.id, request.user.id);
   const {data: file} = await repos.getContent({...upstream, path: 'dist/index.js', ref: head});
