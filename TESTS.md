@@ -150,28 +150,40 @@ The live five-pair result is the reference for GitHub latency. This local matrix
 
 # Qualifying a release
 
-Use a trusted checkout of testbed `main`, Python 3.9+, and an authenticated `gh` that returns a run URL from `gh workflow run`. Run the previous stable first. For an annotated tag, use the **peeled commit**, not the tag object's SHA. The candidate must be the final commit in upstream `master`; replace the candidate **and rerun** if it changes.
+Qualify what consumers run: `dist/index.js` and `action.yml` at the exact commit to tag. Evidence belongs to those digests, not to a commit, so a later commit that changes only tests or documentation keeps it.
+
+| Level | When | What | Cost |
+| --- | --- | --- | --- |
+| 1. Pull request | Every upstream PR, including forks and Dependabot | Unit tests, reproducible bundle, all local contract drivers | About 2 min, no live writes |
+| 2. Upstream master | Daily, or by dispatch | `consumer.yml`: contracts and three live lanes on three platforms. Skips a repeat of the same bundle and harness in a week | 1 run |
+| 3. Changed area | Before relying on a risky change | `qualify.py "$SHA" --affected-since "$BASE"` | The cases for the changed files |
+| 4. Release | Once per final bundle | Full matrix, then the smoke on the final commit. Add `--suite policy` when tag, publication or permission handling changed | 33 cases, less what is reused |
+| 5. Performance | Only when transfer, scheduling or resource code changed | [Paired comparison](#performance-gate) with the released version | 1 hosted run; live campaigns need a stated question and a stop rule first |
 
 ```bash
-set -e -o pipefail
-repo=https://github.com/softprops/action-gh-release.git
-previous=v3.0.4              # choose the actual previous stable release
-stable=$(git ls-remote "$repo" "refs/tags/$previous^{}" | cut -f1)
-test -n "$stable" || stable=$(git ls-remote "$repo" "refs/tags/$previous" | cut -f1)
-candidate=$(git ls-remote "$repo" refs/heads/master | cut -f1)
-python3 scripts/qualify.py "$candidate" --list
-for sha in "$stable" "$candidate"; do
-  python3 scripts/qualify.py "$sha" | tee "$sha.core.jsonl"
-  # Only after explicit approval of the two run-owned tag-policy checks:
-  python3 scripts/qualify.py "$sha" --suite policy | tee "$sha.policy.jsonl"
-done
+set -euo pipefail
+sha=$(git ls-remote https://github.com/softprops/action-gh-release.git refs/heads/master | cut -f1)
+python3 scripts/qualify.py "$sha" --plan     # read-only: what would run, and what is reused
+python3 scripts/qualify.py "$sha"            # run the rest and record it
 ```
 
-The driver dispatches reviewed workflows on testbed `main`. It reports exact URLs as it dispatches, then the harness SHA, run attempt, and conclusion. A non-success conclusion or cleanup error exits nonzero. `--suite isolated`, `--suite legacy`, and `--suite contracts` select parts of the default gate; `--list` performs no API calls. The `isolated` group requires an idle testbed: do not run the two refs concurrently. If a dispatch response is ambiguous, find the existing run before retrying.
+Use Python 3.9+, an authenticated `gh`, and a clean checkout of testbed `main`. The candidate must be in upstream `master` history. The driver prints exact run URLs and appends each completed case to [`docs/qualification-evidence.jsonl`](docs/qualification-evidence.jsonl). Commit that file with the version journal.
+
+**Reuse.** A pass counts for another commit only when all of these match: workflow, inputs (including the service version), bundle digest, `action.yml` digest, and the digest of every harness file that case can reach. It expires after 30 days, because GitHub and runner images change without a commit. A later failure withdraws it. `e2e` always runs on the final commit. `--fresh` ignores the ledger. Never edit a row by hand.
+
+**Selection.** `--affected-since` maps changed upstream files to cases. Shared code (`run.ts`, `retry.ts`), `action.yml`, dependencies, the build script and any unknown path select everything. Selection speeds up development; it does not replace level 4.
+
+**Baselines.** The released version keeps its functional evidence in the same ledger, so do not run its matrix again. Timings are different: compare both builds in one job, never against a stored number.
+
+**Decide gates before measuring.** Write the workload, limit and stop rule first. If a calculated lower bound already misses the limit, ask for a decision instead of collecting samples. Compare Gitea on its create and overwrite steps; container startup is a diagnostic. The replacement cost accepted for v3.1.0, with at most eight unresolved replacements, remains the baseline.
+
+**Absolute time.** The `publish` lane reports wall time for creating and publishing a release. A paired comparison cannot show a delay that both versions share.
+
+A failed case, a missing receipt or a cleanup error stops qualification. Read the original run before dispatching again, and keep the first result in the journal. The `isolated` group needs an idle testbed.
 
 ## Upload integrity gate
 
-On reviewed candidates, the loopback job also runs `node scripts/integrity.mjs "$ABSOLUTE_ACTION_CHECKOUT" "$SHA"`. Run it again against the final master checkout. It expects the v3.1.0 output and integrity contract, not v3.0.6. The server keeps submitted payloads independent from response metadata, then checks actual downloads, IDs, failure diagnostics and mutation counts. A failed POST is not a receipt even if a stale list shows identical bytes. A real receipt may have no digest; a confirmed SHA-256 mismatch fails. The combined-output case exercises step output files above the job output budget, not promotion of an oversized job output.
+`scripts/contracts.sh` runs every local driver and is part of levels 1 and 2. Repeat it on a clean checkout of the final commit. The integrity server keeps submitted payloads independent from response metadata, then checks downloads, IDs, diagnostics and mutation counts. A failed POST is not a receipt even if a stale list shows identical bytes. A real receipt may have no digest; a confirmed SHA-256 mismatch fails.
 
 ## Optional ambiguity observation
 
@@ -215,7 +227,7 @@ Manual `e2e.yml` runs use testbed `main` and a checked-out upstream master-histo
 - After publication, resolve the version and major tags independently, compare their peeled commits to the qualified candidate, and dispatch `e2e.yml` **using each tag name**. Check both action checkout revisions, asset assertions and fixture cleanup. Tag-push smoke pinned inside the testbed is not a substitute.
 
 ```bash
-for tag in v3.0.5 v3; do
+for tag in "$VERSION" v3; do
   git ls-remote "$repo" "refs/tags/$tag" "refs/tags/$tag^{}"
   gh workflow run e2e.yml -R ruitest2/action-gh-release-test --ref main -f action_ref="$tag"
 done
