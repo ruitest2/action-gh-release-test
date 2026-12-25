@@ -22,10 +22,10 @@ jobs:
     env:
       TAG_NAME: v645.${{ github.run_id }}.${{ github.run_attempt }}
     steps:
-      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.3
         with:
           persist-credentials: false
-      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.0.3
         with:
           repository: softprops/action-gh-release
           ref: ${{ inputs.action_ref }}
@@ -33,11 +33,11 @@ jobs:
           persist-credentials: false
 
       - name: Verify upstream checkout
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: await require('./scripts/live-fixture.cjs').verify(github, context)
       - name: Check repository quota
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: await require('./scripts/candidate-quota.cjs')(github)
 
@@ -50,7 +50,7 @@ jobs:
 
       - name: Reserve run tag
         id: reserve
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: await require('./scripts/live-fixture.cjs').reserve(github, context)
 
@@ -68,7 +68,7 @@ jobs:
             preserve-order/m-middle.txt
 
       - name: Summarize preserve_order outcome
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           ACTION_ID: ${{ steps.release.outputs.id }}
           ASSETS_OUTPUT: ${{ steps.release.outputs.assets }}
@@ -77,7 +77,7 @@ jobs:
 
       - name: Cleanup draft release
         if: always() && steps.reserve.outcome == 'success'
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           ACTION_ID: ${{ steps.release.outputs.id }}
         with:
