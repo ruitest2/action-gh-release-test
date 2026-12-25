@@ -367,6 +367,15 @@ publishing('uncertain: state unreadable', { hook: ({ kind, provider }) => {
 });
 publishing('another publisher finished it', { hook: onPublish(({ provider }) => { provider.release.draft = false; return gateway; }) },
   async provider => published(provider, await act(provider, file), 1));
+// Exact GitHub response, observed live when two runs publish one draft at the same time.
+const overlap = [422, { message: 'Validation Failed',
+  errors: [{ resource: 'Release', code: 'custom', message: 'Published releases must have a valid tag' }] }];
+const overtaken = { hook: onPublish(({ provider }) => { provider.release.draft = false; return overlap; }) };
+publishing('overlapping request loses to another publisher', overtaken, async provider => published(provider, await act(provider, file), 1));
+if (strict) publishing('overlapping request reports the other release when asked', overtaken, async provider => {
+  failed(await act(provider, file, { INPUT_FAIL_ON_EXISTING_RELEASE: 'true' }), /already has a published release/);
+  assert.equal(provider.count('publish'), 1);
+});
 publishing('recovers an immutable publication', { hook: onPublish(({ nth, apply, provider }) => {
   if (nth === 1) { apply(); provider.release.immutable = true; return [reset]; }
 }) }, async provider => published(provider, await act(provider, file), 1));
