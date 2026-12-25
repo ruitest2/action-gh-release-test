@@ -1,5 +1,5 @@
 name: Compare Gitea lifecycle timings
-run-name: Gitea performance ${{ inputs.action_ref }}
+run-name: Gitea performance ${{ inputs.action_ref }} against the released version
 on:
   workflow_dispatch:
     inputs:
@@ -18,11 +18,12 @@ jobs:
       matrix:
         version: ['1.24.7', '1.26.4']
     env:
-      STABLE: 76df9a0d4636bcedaa4271df5a97749b18adabf5
-      REFERENCE: bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3
       CANDIDATE: ${{ inputs.action_ref }}
       GITEA_VERSION: ${{ matrix.version }}
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - name: Require testbed main and trusted revision ancestry
         env:
           GH_TOKEN: ${{ github.token }}
@@ -31,13 +32,12 @@ jobs:
           [[ $GITHUB_REPOSITORY == ruitest2/action-gh-release-test && $GITHUB_REF == refs/heads/main ]]
           repo=repos/softprops/action-gh-release
           master=$(gh api "$repo/commits/master" --jq .sha)
-          for sha in "$STABLE" "$REFERENCE" "$CANDIDATE"; do
+          stable=$(jq -r .sha scripts/released.json)
+          for sha in "$stable" "$CANDIDATE"; do
             [[ $sha =~ ^[0-9a-f]{40}$ ]]
             gh api "$repo/compare/$sha...$master?per_page=1" --jq .status | grep -Ex 'ahead|identical'
           done
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
+          echo "STABLE=$stable" >> "$GITHUB_ENV"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24'
@@ -47,12 +47,6 @@ jobs:
           repository: softprops/action-gh-release
           ref: ${{ env.STABLE }}
           path: stable
-          persist-credentials: false
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          repository: softprops/action-gh-release
-          ref: ${{ env.REFERENCE }}
-          path: reference
           persist-credentials: false
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

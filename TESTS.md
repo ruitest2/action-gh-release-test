@@ -53,27 +53,25 @@ node scripts/resources.mjs "$ABSOLUTE_ACTION_CHECKOUT" "$SHA"
 
 `faults` records requests and final diagnostics for authentication, throttling, server errors and connection loss. It compares committed mutation state, draft preservation, replacement failures, rerun IDs, URLs and downloaded bytes. A failed upload after deletion can leave the asset absent; replacement is not atomic.
 
-`resources` emits JSON (`--csv` optional). `--expect-limit` asserts a compiled request ceiling; it never changes scheduling. Use no limit for v3.0.6, `8` for the original v3.1.0 preparation and `96` for the resource-aware scheduler. `--representative` requires POSIX signals and `ulimit`.
+`resources` emits JSON (`--csv` optional). `--expect-limit` asserts a compiled request ceiling; it never changes scheduling. Use no limit for v3.0.6 and `96` for v3.1.0 and later. `--representative` requires POSIX signals and `ulimit`.
 
 ## Performance gate
 
-Run before promotion, on a trusted idle host. Use separate clean checkouts, **absolute** paths, Node 24, and the full final upstream master SHA. The comparison pins v3.0.6 and the frozen pre-hardening master. Historical resource artifacts with the original eight-worker preparation can still be scored. When rolling forward the baselines, review both pins, capability assertions and fixture sizes together. Never relax thresholds after observing a candidate.
+Run before promotion, on a trusted idle host. Use separate clean checkouts, **absolute** paths, Node 24, and the full final upstream master SHA. The stable side is the version in [`scripts/released.json`](scripts/released.json); every comparison below reads it from there. When it changes, review the stable request limit in `compare-resources.mjs` and the fixture sizes in the same PR, before measuring a candidate. Never relax thresholds after observing one. Replay an older result directory with the harness revision recorded in its journal.
 
 ```bash
-stable=76df9a0d4636bcedaa4271df5a97749b18adabf5
-reference=bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3
-node scripts/compare-resources.mjs "$STABLE_CHECKOUT" "$stable" "$REFERENCE_CHECKOUT" "$reference" \
-  "$CANDIDATE_CHECKOUT" "$SHA" --out "$NEW_RESULTS_DIR"
+stable=$(jq -r .sha scripts/released.json)
+node scripts/compare-resources.mjs "$STABLE_CHECKOUT" "$stable" "$CANDIDATE_CHECKOUT" "$SHA" --out "$NEW_RESULTS_DIR"
 node scripts/compare-resources.mjs --summarize "$NEW_RESULTS_DIR"
 gh workflow run compare-resources.yml -R ruitest2/action-gh-release-test --ref main -f action_ref="$SHA"
 ```
 
 - Five rotating rounds per host, 17 workloads per build. Preserve every observation and the hosted `resource-results` artifact, even on failure. The replay command recomputes the gate from raw rounds, not the previous verdict. Record the full harness and action SHAs, distribution hashes, failures, controls and cleanup in the journal.
 - Compare each workload's median paired wall-time ratio to 1 plus twice stable median absolute deviation divided by its median (maximum 10% allowance). Report median, MAD, range and, for 20+ rounds, p95. Compare request counts and paired peak RSS (no more than the larger of 16 MiB or 10% extra). A repeatable throughput regression still warrants investigation even if startup offsets it. No averaging across workloads or choosing only passing runs.
-- `wallMs` includes child startup through exit, not fixture creation. Rates cover the window from first upload to last response, not the whole action. Verify submitted digests, inventory pages, IDs, output order, peak active requests, sockets, open asset handles and zero leaked handles. Never treat partial work as a speedup. The bounded build must complete the 64-descriptor case even if stable exhausts descriptors.
+- `wallMs` includes child startup through exit, not fixture creation. Rates cover the window from first upload to last response, not the whole action. Verify submitted digests, inventory pages, IDs, output order, peak active requests, sockets, open asset handles and zero leaked handles. Never treat partial work as a speedup. Both builds must complete the 64-descriptor case.
 - Exercise small files, sidecars at 20/120 ms, 100/500/1,000 assets, large binaries, mixed sizes, both ordered profiles, CPU duty cycling, V8 old-space pressure (not an RSS cap), descriptor pressure, 429, partial failure and a stalled response. A failed set must drain without publication or success outputs. A controlled stall is not proof of a transport deadline.
 
-Run `node scripts/resources.mjs "$CANDIDATE_CHECKOUT" "$SHA" --wildcard --expect-limit 96` for the supplementary 96/105/500/1,000-file `asset-*` lane; rotate all three roles for 20 rounds, omitting the limit on stable. Separately run `node scripts/replacement-lab/run.mjs compare "$STABLE_CHECKOUT" "$REFERENCE_CHECKOUT" "$CANDIDATE_CHECKOUT" "$SHA"` for five rotations of changed and mixed uploads, then kill and rerun controls. Keep the complete output on a fresh path. Do not score failed or incomplete transfers as fast successes.
+Run `node scripts/resources.mjs "$CANDIDATE_CHECKOUT" "$SHA" --wildcard --expect-limit 96` for the supplementary 96/105/500/1,000-file `asset-*` lane; alternate it with the stable build for 20 rounds. Separately run `node scripts/compare-replacements.mjs "$STABLE_CHECKOUT" "$CANDIDATE_CHECKOUT" "$SHA"` for five rotations of changed and mixed uploads, then kill and rerun controls. Keep the complete output on a fresh path. Do not score failed or incomplete transfers as fast successes.
 
 Run the live comparison separately from other testbed writers. Schedule outside the rolling hour of the standalone 105-file pagination check. Plan first; `--execute` uses testbed credentials and creates disposable fixtures. It is not a release command.
 
@@ -82,11 +80,13 @@ python3 -B scripts/compare-live.py "$SHA"
 python3 -B scripts/compare-live.py "$SHA" --execute --evidence "$NEW_LEDGER"
 ```
 
-Run all three rotations. Inspect step durations for GitHub (24 files and strict order) and the two complete Gitea lifecycles separately. The gate uses paired median differences, allowing twice baseline MAD capped at 10%, with a one-second timestamp resolution floor. The smaller batch and minimum three-minute spacing reduce write pressure; keep the 105-file core gate. Inspect IDs, downloads, observed order and verified absence, not only run conclusions. Use `--resume` with the same plan only after investigating a pre-write pause or a collection error on a successful run with a recorded receipt. The collector re-reads the original job logs privately (`gh api --allow-escape-sequences`) and rechecks identity, timing and cleanup before advancing. Never redispatch an ambiguous write or discard a failed run.
+Run all three rotations (24 runs). Inspect step durations for GitHub (24 files and strict order) and the two complete Gitea lifecycles separately. The gate uses paired median differences, allowing twice baseline MAD capped at 10%, with a one-second timestamp resolution floor. The smaller batch and minimum three-minute spacing reduce write pressure; keep the 105-file core gate. Inspect IDs, downloads, observed order and verified absence, not only run conclusions. Use `--resume` with the same plan only after investigating a pre-write pause or a collection error on a successful run with a recorded receipt. The collector re-reads the original job logs privately (`gh api --allow-escape-sequences`) and rechecks identity, timing and cleanup before advancing. Never redispatch an ambiguous write or discard a failed run.
 
-When a live Gitea timing differs, retain the original score. Run `gh workflow run compare-gitea.yml -R ruitest2/action-gh-release-test --ref main -f action_ref="$SHA"` to distinguish runner and image setup from action execution. It pulls each version once on its own runner, rotates the same three revisions across six rounds and starts a fresh Gitea container for each sample. `Gitea sample` logs report microseconds from setup through verified cleanup. Compare creation, overwrite and the full warm-image lifecycle separately using the paired wall-time rule above. These are diagnostic controls, not replacements for cold-run results.
+When a live Gitea timing differs, retain the original score. Run `gh workflow run compare-gitea.yml -R ruitest2/action-gh-release-test --ref main -f action_ref="$SHA"` to distinguish runner and image setup from action execution. It pulls each version once on its own runner, alternates the released version and the candidate across six rounds and starts a fresh Gitea container for each sample. `Gitea sample` logs report microseconds from setup through verified cleanup. Creation and overwrite must each pass the paired wall-time rule above. The full lifecycle includes container startup, so it is printed as `Gitea diagnostic` and never fails the run; maintainers approved this for v3.1.0. This does not replace cold-run results.
 
-### Frozen v3.1.0 live 105-file check
+### Archived campaign: v3.1.0 live 105-file replacement
+
+This campaign is closed and is **not part of a normal release**. `live105.yml` and `scripts/live105*` still run, but only with their frozen v3.0.6, pre-release and v3.1.0 pins; they do not follow `released.json` and cannot measure a new candidate. The results and the accepted policy are in the [v3.1.0 journal](docs/action-gh-release-3.1.0-journal.md#preregistered-bulk-series--complete-december-1617-2026). The instructions below are kept for replaying that evidence.
 
 For the final dual-policy assessment use `python3 -B scripts/live105.py --with-frozen --execute NEW_DIRECTORY`. This adds one exact frozen eight-slot control per pair, alternates the two controls around the candidate and preserves the hour-long bulk exclusion. Never mix profiles or resume a different harness. `scripts/live105-score.py` reports the original verdict and exit code unchanged. The separate **proposed** live result requires original creation gates, changed replacement against frozen using the same comparisons, and median candidate active time divided by its per-run `(sum(DELETE) + sum(upload POST)) / 8` floor at most 1.25. Include complete per-phase results, including failed comparisons. Neither result waives any other gate.
 
@@ -100,53 +100,11 @@ A preload counts asset handles, process resource usage and request-to-response-h
 
 Run `python3 -B scripts/live105-score.py NEW_DIRECTORY/samples.jsonl`. Require both existing wall rules on each phase (paired relative MAD gate and live absolute delta gate), the relative rule on active time independently, and the same per-pair request and RSS checks. Keep all samples, failures, IDs and original Gitea exceptions. No p95 claim from five action timings; use p95 only for the many individual API requests.
 
-### Replacement safety frontier (offline only)
+### Replacement evidence
 
-Replay the [archived observations](docs/action-gh-release-3.1.0-policy-observations.csv) from the repository root with Python 3. This reads only the 490 `frontier` timings (five rotating rounds per cell). Matching the report reproduces the **failed** comparisons, not release clearance.
+`compare-replacements` counts from provider state, not client promises. `exposed` starts on admission of a DELETE of the original without a confirmed replacement; `gone` counts originals actually removed while still missing a correct canonical replacement. `missing` counts absent canonical names. It does not model the CDN.
 
-```bash
-set -o pipefail
-python3 -B scripts/replacement-lab/frontier_score.py docs/action-gh-release-3.1.0-policy-observations.csv |
-  diff -u docs/action-gh-release-3.1.0-frontier.csv -
-```
-
-The CSV retains build labels, not per-run bundle digests, temporary-name counts or descriptor-error flags. Raw timing JSONL additionally checks those fields. Compare median paired wall ratios against twice the stable relative MAD capped at 10%. Measurements include process startup through close, not subsequent download verification. Process FD sampling (every 3 ms in separate diagnostics) can miss peaks and count its own descriptor. See the [journal](docs/action-gh-release-3.1.0-journal.md) for the complete synchronous `safety` rerun, the separate incomplete ledger and historical identity outcomes. Neither fault series enters timing scores.
-
-Optional fixture collection requires trusted absolute checkout paths on macOS or Linux with Node 24, no credentials and an empty external `OUT` directory. `STABLE` is `76df9a0d4636bcedaa4271df5a97749b18adabf5`, `FROZEN` is `bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3`, and `PILOT` must already contain the preserved local-only prototype bundle. That prototype is not distributed here and is not the bulk experiment below. Without it, use CSV replay only. Never dispatch or publish these experiments.
-
-```bash
-set -euo pipefail
-set -C
-lab="$PWD/scripts/replacement-lab"
-digest=52adbf1f94401af60aa9a01decec374c10a6df46410e8618f226dee2f4169247
-for suite in smoke frontier failure descriptors; do
-  node "$lab/frontier.mjs" "$suite" "$STABLE" "$FROZEN" "$PILOT" "$digest" > "$OUT/$suite.jsonl"
-done
-python3 -B "$lab/frontier_score.py" "$OUT/frontier.jsonl" > "$OUT/summary.csv"
-```
-
-### Bulk replacement feasibility (offline, not an admission gate)
-
-Use clean, trusted absolute checkouts of `softprops/action-gh-release` on Node 24. `STABLE` is v3.0.6 peeled to `76df9a0d4636bcedaa4271df5a97749b18adabf5`; `FROZEN` and a **disposable** `PILOT` start at `aa29aa0c8101f78575350c106ba845ed032368cc`. Run `npm ci` in the latter two. `OUT` is an existing empty output directory outside the checkouts. Only the control and experiments are built locally. Never push the pilot, use a real token, or substitute an experimental build for a release candidate.
-
-```bash
-set -euo pipefail
-lab="$PWD/scripts/replacement-lab"
-git -C "$PILOT" apply --check "$lab/prefetch.patch"
-git -C "$PILOT" apply "$lab/prefetch.patch"
-(cd "$PILOT" && npm run build)
-node "$lab/build.mjs" "$FROZEN" "$OUT/build"
-for suite in smoke faults recovery matrix; do
-  node "$lab/run.mjs" "$suite" "$STABLE" "$FROZEN" "$OUT/build" "$PILOT" > "$OUT/$suite.jsonl"
-done
-python3 -B "$lab/score.py" "$OUT/matrix.jsonl" > "$OUT/summary.csv"
-```
-
-The live five-pair result is the reference for GitHub latency. This local matrix runs five rotating rounds, not a prediction of hosted throughput. Wall time spans process startup to exit. The byte checks follow exit and do not count as action calls. The server stores actual request bytes on disk, verifies SHA-256 and downloads all surviving IDs. The 8 ms and 120 ms delays apply to asset mutations; the constrained child has 64 descriptors and 64 MiB of V8 old space. An `EMFILE` or a rejected upload at the 1,000-asset ceiling is not a completed workload. `score.py` emits the flags for every cell; a successful report-generation exit is not a passing performance verdict.
-
-`exposed` starts on admission of a DELETE of the original without a confirmed replacement; `gone` counts originals actually removed while still missing a correct canonical replacement. `missing` counts absent canonical names, even if the original has a backup. `temps` counts visible staging and backup entries. The model uses provider state, not CDN state. Treat `skip` as an intentional contract violation, not a fast path. Fault tests include explicit rejection, interrupted transport, cancellation, compensation denial, immutable writes and a new invocation against the surviving inventory. A rerun that refuses unknown temporary ownership is safe refusal, not automatic recovery.
-
-`replacement-providers.yml` separately exercises just the provider APIs on disposable GitHub and local Gitea fixtures. Dispatch only on testbed main with explicit authorization and idle write capacity. Check public bytes separately from inventory and ID-based reads. A stale public response fails the experiment even if the ID is valid. Timings include deliberate readbacks and are not comparable to the action gates. Verify cleanup even on negative results.
+The offline and provider studies behind these limits are closed. Their code and a replay command are in [archive/replacement-lab](archive/replacement-lab/README.md).
 
 # Qualifying a release
 

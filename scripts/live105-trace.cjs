@@ -1,3 +1,4 @@
+// Archived v3.1.0 replacement campaign with frozen pins. Not part of a normal release.
 // Preload in a fresh action process. Observe the actual Undici client; never log
 // headers, paths, bodies, environment variables or raw transport errors.
 const {subscribe} = require('node:diagnostics_channel');

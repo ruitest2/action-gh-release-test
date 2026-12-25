@@ -86,14 +86,17 @@ async function fixtures(dir, { count, size, sizes = [size], sidecars }) {
   return files;
 }
 
-const stableSha = '76df9a0d4636bcedaa4271df5a97749b18adabf5';
+// Released versions without a request ceiling. Only they may run out of descriptors.
+const unbounded = new Set([
+  '76df9a0d4636bcedaa4271df5a97749b18adabf5', // v3.0.6
+]);
 const smallBytes = 16 * 1024;
 const repo = 'fixture/resources';
 const base = `/repos/${repo}/releases`;
 const id = 731;
 const assetPath = `${base}/${id}/assets`;
 
-async function measure(dir, bundle, limit, workload, stable, beforePublish) {
+async function measure(dir, bundle, limit, workload, mayExhaust, beforePublish) {
   const { scenario, count, size, latencyMs = 20, fault = 0, ordered = false,
     fdLimit, throttle, heapLimitMiB, stallMs = 0 } = workload;
   const files = await fixtures(dir, workload);
@@ -251,7 +254,7 @@ async function measure(dir, bundle, limit, workload, stable, beforePublish) {
       }, 10);
       child.once('exit', () => clearInterval(timer));
     }
-    const canExhaust = stable && !limit && (fdLimit || scenario.startsWith('bulk_'));
+    const canExhaust = mayExhaust && !limit && (fdLimit || scenario.startsWith('bulk_'));
     let stats = '', log = '';
     child.stdio[3].on('data', chunk => { stats += chunk; });
     for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => {
@@ -378,7 +381,7 @@ async function main() {
   for (const workload of workloads) {
     const dir = await fs.mkdtemp(join(tmpdir(), 'resource-'));
     try {
-      const result = await measure(dir, join(checkout, 'dist/index.js'), limit, workload, sha === stableSha, beforePublish);
+      const result = await measure(dir, join(checkout, 'dist/index.js'), limit, workload, unbounded.has(sha), beforePublish);
       rows.push({ sha, bundleSha256, node: process.version, platform: process.platform, arch: process.arch, ...result });
     } finally {
       await fs.rm(dir, { recursive: true, force: true });

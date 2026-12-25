@@ -1,4 +1,6 @@
-"""Run only from reviewed testbed main. A stopped campaign never redispatches a receipt."""
+"""Archived v3.1.0 replacement campaign with frozen pins. Not part of a normal release.
+
+Run only from reviewed testbed main. A stopped campaign never redispatches a receipt."""
 import argparse
 from datetime import datetime
 import json

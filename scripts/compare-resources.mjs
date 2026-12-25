@@ -1,4 +1,5 @@
-// Node 24, trusted checkouts only. Each pair is PATH FULL_SHA, in stable/reference/candidate order.
+// Node 24, trusted checkouts only. Each pair is PATH FULL_SHA, in stable/candidate order.
+// Stable is the version in released.json.
 // --out NEW_DIR [--repeats 5] [--expect-limit 96] or --summarize DIR (no execution).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -7,14 +8,11 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { parseArgs } from 'node:util';
+import released from './released.json' with { type: 'json' };
 
-const roles = ['stable', 'reference', 'candidate'];
-export const pinned = {
-  stable: '76df9a0d4636bcedaa4271df5a97749b18adabf5',
-  reference: 'bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3',
-};
-const historicalReference = '29f7d8d3776b6e2cd9f5e2807e6e230f893b6f62';
-const referenceLimit = sha => sha === historicalReference ? 8 : 96;
+const roles = ['stable', 'candidate'];
+// The request ceiling compiled into the released bundle. Review it with released.json.
+const stableLimit = 96;
 export const counts = {
   small: 96, large: 20, preserve_order: 9, rate_limit: 32, partial_failure: 32,
   checksums_metadata: 96, large_streamed: 12, mixed: 32, high_latency: 96, limited_fds: 96,
@@ -24,17 +22,15 @@ export const counts = {
 const scenarios = Object.keys(counts);
 const faults = { rate_limit: 429, partial_failure: 422, stall: 422 };
 
-function validateManifest({ builds, limit, repeats }, replay = false) {
+function validateManifest({ builds, limit, repeats }) {
   assert.ok(Number.isSafeInteger(repeats) && repeats >= 5, 'need at least five complete rounds');
   assert.ok([16, 24, 32, 48, 64, 96].includes(limit), 'invalid candidate limit');
   for (const role of roles) {
     const { sha, bundleSha256 } = builds[role];
     assert.match(sha, /^[0-9a-f]{40}$/);
-    if (pinned[role] && !(replay && role === 'reference' && sha === historicalReference)) {
-      assert.equal(sha, pinned[role], `wrong ${role} SHA`);
-    }
     assert.match(bundleSha256, /^[0-9a-f]{64}$/);
   }
+  assert.equal(builds.stable.sha, released.sha, `stable is not ${released.version}`);
 }
 
 function stats(values) {
@@ -76,23 +72,18 @@ function validateRow(row, role, scenario, build, limit, base) {
   assert.equal(row.accepted + row.rejected, row.uploads, id);
   assert.equal(row.uploads + row.notSent, row.count, id);
   assert.ok(row.acceptedBytes <= row.totalBytes, id);
-  if (limit) {
-    assert.ok(row.peakOpenFiles <= 8 && row.peakLargeActive <= 8 && row.peakActive <= limit, `${id}: exceeded cap`);
-    if (scenario === 'stall') assert.equal(row.peakActive, limit, `${id}: cap not exercised`);
-  }
+  assert.ok(row.peakOpenFiles <= 8 && row.peakLargeActive <= 8 && row.peakActive <= limit, `${id}: exceeded cap`);
+  if (scenario === 'stall') assert.equal(row.peakActive, limit, `${id}: cap not exercised`);
   if (scenario === 'preserve_order' || scenario === 'mixed_ordered') {
     assert.ok(row.peakActive === 1 && row.peakOpenFiles === 1, `${id}: not sequential`);
   }
-  const exhausted = row.emfile + row.socketEmfile > 0;
-  assert.equal(row.failure, exhausted ? 'EMFILE' : row.fault || null, `${id}: unexpected outcome`);
+  assert.equal(row.emfile + row.socketEmfile, 0, `${id}: unexpected exhaustion`);
+  assert.equal(row.failure, row.fault || null, `${id}: unexpected outcome`);
   assert.equal(row.publications, row.failure ? 0 : 1, `${id}: publication count`);
   assert.equal(row.rejected, row.fault ? 1 : 0, id);
-  if (exhausted) {
-    assert.ok(role === 'stable' && (scenario === 'limited_fds' || scenario.startsWith('bulk_')) && row.notSent > 0,
-      `${id}: unexpected exhaustion`);
-  } else if (row.fault) {
+  if (row.fault) {
     assert.ok(row.accepted >= 2 && row.acceptedBytes < row.totalBytes, `${id}: missing partial failure`);
-    if (limit) assert.ok(row.activeAtError === 0 && row.opened <= limit + 2, `${id}: did not stop and drain`);
+    assert.ok(row.activeAtError === 0 && row.opened <= limit + 2, `${id}: did not stop and drain`);
   } else {
     assert.equal(row.accepted, row.count, `${id}: incomplete uploads`);
     assert.equal(row.acceptedBytes, row.totalBytes, `${id}: incomplete bytes`);
@@ -111,10 +102,10 @@ function describe(rows) {
 }
 
 export function summarize(manifest, rounds) {
-  validateManifest(manifest, true);
+  validateManifest(manifest);
   assert.equal(rounds.length, manifest.repeats, 'incomplete rounds');
-  const limits = { stable: null, reference: referenceLimit(manifest.builds.reference.sha), candidate: manifest.limit };
-  const samples = { stable: [], reference: [], candidate: [] };
+  const limits = { stable: stableLimit, candidate: manifest.limit };
+  const samples = { stable: [], candidate: [] };
   for (const round of rounds) for (const role of roles) {
     const rows = round[role];
     assert.ok(Array.isArray(rows) && rows.length === scenarios.length, `${role}: incomplete workload suite`);
@@ -127,13 +118,9 @@ export function summarize(manifest, rounds) {
     samples[role].push(indexed);
   }
   const workloads = scenarios.map(scenario => {
-    const [stable, reference, candidate] = roles.map(role => samples[role].map(rows => rows.get(scenario)));
+    const [stable, candidate] = roles.map(role => samples[role].map(rows => rows.get(scenario)));
     const failures = [];
-    const result = { scenario, totalBytes: stable[0].totalBytes, stable: describe(stable), reference: describe(reference),
-      candidate: describe(candidate), failures };
-    // Never mix partial EMFILE runs with complete uploads or present partial rates as a speedup.
-    assert.ok(stable.every(row => row.failure === stable[0].failure), `${scenario}: inconsistent baseline outcomes`);
-    if (stable[0].failure === 'EMFILE') return { ...result, incomparable: 'stable EMFILE' };
+    const result = { scenario, totalBytes: stable[0].totalBytes, stable: describe(stable), candidate: describe(candidate), failures };
     const { median, mad } = result.stable.wallMs;
     result.maxWallRatio = 1 + Math.min(0.1, 2 * mad / median);
     result.wallRatio = stats(candidate.map((row, i) => row.wallMs / stable[i].wallMs));
@@ -147,7 +134,7 @@ export function summarize(manifest, rounds) {
     }
     return result;
   });
-  return { ...manifest, workloads, ok: workloads.every(row => !row.failures.length) };
+  return { ...manifest, stableVersion: released.version, workloads, ok: workloads.every(row => !row.failures.length) };
 }
 
 function main() {
@@ -165,11 +152,11 @@ function main() {
   if (review) {
     assert.ok(!positionals.length && Object.keys(values).length === 1, 'use --summarize DIR alone');
     manifest = load('manifest.json');
-    validateManifest(manifest, true);
+    validateManifest(manifest);
     const files = readdirSync(dir).filter(file => !['manifest.json', 'summary.json'].includes(file));
     assert.equal(files.length, manifest.repeats * roles.length, 'missing or extra observations');
   } else {
-    assert.equal(positionals.length, 6, 'expected STABLE SHA REFERENCE SHA CANDIDATE SHA');
+    assert.equal(positionals.length, 4, 'expected STABLE SHA CANDIDATE SHA');
     const builds = {};
     for (const [i, role] of roles.entries()) {
       const path = positionals[2 * i], sha = positionals[2 * i + 1];
@@ -191,8 +178,8 @@ function main() {
       const file = `${round + 1}-${slot + 1}-${role}.json`;
       if (review) observations[role] = load(file);
       else {
-        const args = [join(import.meta.dirname, 'resources.mjs'), positionals[2 * i], manifest.builds[role].sha, '--representative'];
-        if (role !== 'stable') args.push('--expect-limit', String(role === 'reference' ? referenceLimit(pinned.reference) : manifest.limit));
+        const args = [join(import.meta.dirname, 'resources.mjs'), positionals[2 * i], manifest.builds[role].sha, '--representative',
+          '--expect-limit', String(role === 'stable' ? stableLimit : manifest.limit)];
         const raw = execFileSync(process.execPath, args, { env, encoding: 'utf8' });
         save(file, raw);
         observations[role] = JSON.parse(raw);

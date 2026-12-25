@@ -66,9 +66,9 @@ jobs:
     env:
       TAG_NAME: prerelease-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: ${{ inputs.action_repository }}
           ref: ${{ inputs.action_ref }}
@@ -92,7 +92,7 @@ jobs:
 
       - name: Assert prerelease outcome
         if: always()
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           TAG_NAME: ${{ env.TAG_NAME }}
           RELEASE_OUTCOME: ${{ steps.release.outcome }}
@@ -144,7 +144,7 @@ jobs:
 
       - name: Cleanup release and tag
         if: always()
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           TAG_NAME: ${{ env.TAG_NAME }}
         with:
@@ -195,9 +195,9 @@ jobs:
       TAG_NAME: issue795-${{ matrix.scenario }}-${{ github.run_id }}-${{ github.run_attempt }}
       ASSET_NAME: issue-795-${{ matrix.scenario }}.txt
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: ${{ inputs.action_repository }}
           ref: ${{ inputs.action_ref }}
@@ -209,7 +209,7 @@ jobs:
 
       - name: Seed draft release
         id: seed
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           SCENARIO: ${{ matrix.scenario }}
           TAG_NAME: ${{ env.TAG_NAME }}
@@ -230,7 +230,7 @@ jobs:
 
       - name: Record seeded draft visibility
         id: visibility
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           TAG_NAME: ${{ env.TAG_NAME }}
         with:
@@ -299,7 +299,7 @@ jobs:
 
       - name: Assert existing draft lifecycle
         if: always()
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           ACTION_REPOSITORY: ${{ inputs.action_repository }}
           ACTION_REF: ${{ inputs.action_ref }}
@@ -427,7 +427,7 @@ jobs:
 
       - name: Cleanup scenario releases and tag
         if: always()
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           TAG_NAME: ${{ env.TAG_NAME }}
         with:
@@ -488,7 +488,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Remove and verify all scenario releases and tags
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           TAG_SUFFIX: ${{ github.run_id }}-${{ github.run_attempt }}
         with:
@@ -582,13 +582,13 @@ jobs:
 
       - name: Check out harness history
         if: steps.guard.outputs.enabled == 'true'
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
 
       - name: Check out action under test
         if: steps.guard.outputs.enabled == 'true'
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: ${{ inputs.action_repository }}
           ref: ${{ inputs.action_ref }}
@@ -628,7 +628,7 @@ jobs:
       - name: Seed published prerelease and asset
         if: steps.guard.outputs.enabled == 'true'
         id: seed
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           ASSET_NAME: ${{ env.ASSET_NAME }}
           OLD_SHA: ${{ steps.commits.outputs.old_sha }}
@@ -687,7 +687,7 @@ jobs:
       - name: Record immediate release visibility
         if: steps.guard.outputs.enabled == 'true'
         id: visibility
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           TAG_NAME: ${{ env.TAG_NAME }}
         with:
@@ -750,7 +750,7 @@ jobs:
 
       - name: Inspect moving-tag result
         if: always() && steps.guard.outputs.enabled == 'true'
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           ACTION_OUTPUT_ID: ${{ steps.release.outputs.id }}
           ACTION_OUTPUT_URL: ${{ steps.release.outputs.url }}
@@ -896,7 +896,7 @@ jobs:
 
       - name: Cleanup moving-tag release and tag
         if: always() && steps.guard.outputs.enabled == 'true'
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           RESULT_FILE: issue-772-result-${{ matrix.slot }}.json
           SEED_RELEASE_ID: ${{ steps.seed.outputs.release_id }}
@@ -998,7 +998,7 @@ jobs:
 
       - name: Upload moving-tag result
         if: always() && steps.guard.outputs.enabled == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: issue-772-result-${{ matrix.slot }}
           path: issue-772-result-${{ matrix.slot }}.json
@@ -1013,14 +1013,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download moving-tag results
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           merge-multiple: true
           path: issue-772-results
           pattern: issue-772-result-*
 
       - name: Aggregate moving-tag evidence
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           ACTION_REF: ${{ inputs.action_ref }}
           ACTION_REPOSITORY: ${{ inputs.action_repository }}
