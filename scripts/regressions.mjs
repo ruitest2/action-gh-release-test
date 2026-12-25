@@ -29,6 +29,7 @@ const repo = 'fixture/regressions';
 const tag = 'v1';
 const base = `/repos/${repo}/releases`;
 const reset = 'reset';
+const cut = Symbol('truncated body');
 const bytes = value => Buffer.from(value);
 
 // A small stateful provider. `github: false` models servers that keep names.
@@ -115,6 +116,12 @@ class Provider {
         const [status, data, headers] = this.hook?.({ kind, subject, nth: this.count(kind), apply, provider: this }) ?? apply();
         row.status = status;
         if (status === reset) return req.socket.destroy();
+        // Headers arrive, then the connection drops inside the body.
+        if (data === cut) {
+          res.writeHead(status, { 'content-type': 'application/json', 'content-length': '5000' });
+          res.write('{"id":71,');
+          return setTimeout(() => req.socket.destroy(), 50);
+        }
         res.writeHead(status, { 'content-type': 'application/json',
           ...(this.github && { 'x-github-request-id': 'FIXTURE' }), ...headers });
         res.end(data === undefined ? undefined : JSON.stringify(data));
@@ -199,6 +206,24 @@ scenario('names', 'skip a renamed asset without overwrite',
     unchanged(provider, before);
     assert.deepEqual(provider.writes, []);
   });
+// A skip must never hide a different file that GitHub would store under the same name.
+for (const [name, assets] of [
+  ['another file in the same script', [{ id: 1, name: 'default.txt', label: '한국어.txt' }], '中文.txt'],
+  ['another punctuation variant', [{ id: 1, name: 'a.b.txt', label: 'a#b.txt' }], 'a~b.txt'],
+  ['a name that differs only in case', [{ id: 1, name: 'A.B.txt' }], 'a.b.txt'],
+].map(([title, rows, file]) => [title, [rows, file]])) scenario('names', `do not skip ${name}`, { draft: true, assets: assets[0] }, async provider => {
+  const before = structuredClone(provider.release.assets);
+  failed(await act(provider, { [assets[1]]: 'new' }, { INPUT_OVERWRITE_FILES: 'false' }), refused);
+  unchanged(provider, before);
+  assert.deepEqual(provider.writes, []);
+  assert.equal(provider.release.draft, true, 'published without the file');
+});
+scenario('names', 'skip an asset whose label was edited by hand', { draft: true,
+  assets: [{ id: 1, name: 'my.file.txt', label: 'Windows installer' }] }, async provider => {
+  succeeded(await act(provider, { 'my file.txt': 'new' }, { INPUT_OVERWRITE_FILES: 'false' }));
+  inventory(provider, [['my.file.txt', 'old my.file.txt']]);
+  assert.equal(provider.release.draft, false);
+});
 for (const [left, right] of [['a~b.txt', 'a.b.txt'], ['x(1).txt', 'x[1].txt'], ['中文.txt', '한국어.txt'], ['my file.txt', 'my~file.txt'],
   ['1/App.txt', '2/app.txt']]) {
   for (const exists of [false, true]) scenario('names', `local conflict ${left} and ${right}, ${exists ? 'existing' : 'new'} release`,
@@ -283,6 +308,19 @@ for (const [label, response] of [['502', gateway], ['lost response', [reset]]]) 
   publishing(`${label}, applied`, { hook: onPublish(({ nth, apply }) => { if (nth === 1) { apply(); return response; } }) },
     async provider => published(provider, await act(provider, file), 1));
 }
+publishing('response cut off in the body, applied', { hook: onPublish(({ nth, apply }) => { if (nth === 1) { apply(); return [200, cut]; } }) },
+  async provider => published(provider, await act(provider, file), 1));
+publishing('response cut off without files', { hook: onPublish(({ nth, apply }) => { if (nth === 1) { apply(); return [200, cut]; } }) },
+  async provider => {
+    const result = await act(provider);
+    succeeded(result);
+    assert.equal(result.outputs.url, `${provider.origin}/releases/${tag}`);
+  });
+publishing('first request commits late and the second is rejected', { hook: onPublish(({ nth, apply }) => {
+  if (nth === 1) return gateway;
+  apply();
+  return [422, { message: 'Validation Failed' }];
+}) }, async provider => published(provider, await act(provider, file), 2));
 publishing('applied but briefly visible as a draft', { hook: ({ kind, nth, apply, provider }) => {
   if (kind === 'publish' && nth === 1) { apply(); return gateway; }
   if (kind === 'read' && provider.count('publish') && !provider.stale) {
@@ -438,6 +476,12 @@ for (const value of [undefined, '', ...yes, ...no, ...unknown]) {
     warned(result, 'fail_on_unmatched_files', value);
   });
 }
+scenario('booleans', 'a long unrecognized value is not printed', { exists: false }, async provider => {
+  const secret = 'S3cr3t'.repeat(40);
+  const result = await act(provider, {}, { INPUT_PRERELEASE: secret });
+  assert.ok(!result.log.includes('S3cr3tS3cr3t'), 'printed part of a value that the runner could not mask');
+  warned(result, 'prerelease', 'yes');
+});
 scenario('booleans', 'prerelease omitted preserves an existing prerelease', { prerelease: true }, async provider => {
   succeeded(await act(provider, {}, { INPUT_BODY: 'edited' }));
   assert.equal(provider.release.prerelease, true);

@@ -1,5 +1,6 @@
 // Defects reproduced on published bundles. Never add an unreleased candidate here.
 const v310 = [
+  'booleans/a long unrecognized value is not printed',
   'booleans/draft "   "',
   'booleans/draft " true "',
   'booleans/draft "0"',
@@ -47,6 +48,9 @@ const v310 = [
   'labels/429 does not invalidate verified uploads',
   'labels/a real upload failure still fails',
   'labels/quota 403 does not invalidate verified uploads',
+  'names/do not skip a name that differs only in case',
+  'names/do not skip another file in the same script',
+  'names/do not skip another punctuation variant',
   'names/interrupted renamed replacement, upload applied',
   'names/interrupted renamed replacement, upload lost',
   'names/local conflict 1/App.txt and 2/app.txt, existing release',
@@ -85,17 +89,20 @@ const v310 = [
   'publish/another publisher finished it',
   'publish/applied but briefly visible as a draft',
   'publish/discussion request survives one retry',
+  'publish/first request commits late and the second is rejected',
   'publish/lost response, applied',
   'publish/lost response, not applied',
   'publish/persistent 502 is bounded',
   'publish/recovers an immutable publication',
+  'publish/response cut off in the body, applied',
+  'publish/response cut off without files',
   'publish/second response lost after commit',
   'publish/uncertain: prerelease changed',
   'publish/uncertain: release removed',
   'publish/uncertain: state unreadable',
   'publish/uncertain: tag changed',
   'publish/uncertain: target changed',
-  'states/draft true keeps an existing draft and its renamed asset current'
+  'states/draft true keeps an existing draft and its renamed asset current',
 ];
 
 export default {
