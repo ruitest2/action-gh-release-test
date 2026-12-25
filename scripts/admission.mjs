@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { provider, tag } from './replacement-lab/provider.mjs';
+import { provider, tag } from './replacement-provider.mjs';
 
 const [checkout, sha, scope] = process.argv.slice(2);
 assert.ok((process.argv.length === 4 || (process.argv.length === 5 && scope === '--immutable-only')) &&

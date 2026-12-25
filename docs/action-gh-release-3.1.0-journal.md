@@ -282,7 +282,7 @@ The corrected build's observed single-wave DELETE + POST service intervals give 
 
 **Historical NO-GO.** “Current” below refers to the frozen study baseline at `bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3`. The prior “eight originals” wording below describes a goal, not a proven invariant. The code limits simultaneous replacement jobs. It is not transactional. No gate waiver, approval to expand exposure, hosted experiment, upstream change or release is implied.
 
-[Offline procedure](../TESTS.md#replacement-safety-frontier-offline-only) · [All timing cells](action-gh-release-3.1.0-frontier.csv) · [Individual observations](action-gh-release-3.1.0-policy-observations.csv)
+[Offline procedure](../archive/replacement-lab/README.md) · [All timing cells](action-gh-release-3.1.0-frontier.csv) · [Individual observations](action-gh-release-3.1.0-policy-observations.csv)
 
 ### What eight actually bounds
 
@@ -347,7 +347,7 @@ A server-side backup or staged rename needs at least one additional mutation per
 
 ### Controlled experiments
 
-[Reproduction](../TESTS.md#bulk-replacement-feasibility-offline-not-an-admission-gate) · [All 790 timed and 314 safety/control observations](action-gh-release-3.1.0-replacement-observations.csv). Node 24.18.0, macOS arm64, five rotating rounds per workload. Wall medians in ms include action startup through exit; inventory and download readbacks follow. These are 8 ms loopback asset mutations unless marked high latency (120 ms). Small files alternate 96 and 2,048 bytes. Large files are 8 MiB each. Mixed batches replace every other file and create the rest. No paced GitHub timing was inferred from these results.
+[Reproduction](../archive/replacement-lab/README.md) · [All 790 timed and 314 safety/control observations](action-gh-release-3.1.0-replacement-observations.csv). Node 24.18.0, macOS arm64, five rotating rounds per workload. Wall medians in ms include action startup through exit; inventory and download readbacks follow. These are 8 ms loopback asset mutations unless marked high latency (120 ms). Small files alternate 96 and 2,048 bytes. Large files are 8 MiB each. Mixed batches replace every other file and create the rest. No paced GitHub timing was inferred from these results.
 
 | Controlled strategy | 24 | 105 | 500 | 1,000 | 105 mixed | 105 high latency | 24 large |
 |---|---:|---:|---:|---:|---:|---:|---:|
