@@ -34,8 +34,8 @@ const bytes = value => Buffer.from(value);
 
 // A small stateful provider. `github: false` models servers that keep names.
 class Provider {
-  constructor({ github = true, draft, assets = [], immutable, hook, exists = true, prerelease = false } = {}) {
-    Object.assign(this, { github, hook, nextId: 1000, trace: [], blobs: new Map() });
+  constructor({ github = true, former, draft, assets = [], immutable, hook, exists = true, prerelease = false } = {}) {
+    Object.assign(this, { github, former, hook, nextId: 1000, trace: [], blobs: new Map() });
     this.release = exists ? this.make({ draft: !!draft, prerelease, immutable }) : undefined;
     for (const asset of assets) this.add({ label: null, state: 'uploaded', bytes: bytes(`old ${asset.name}`), ...asset });
   }
@@ -50,7 +50,7 @@ class Provider {
   }
   view(release = this.release) {
     const path = release.draft ? 'untagged-71' : release.tag_name;
-    return { ...release, html_url: `${this.origin}/releases/${path}`, upload_url: `${this.origin}${base}/71/assets{?name,label}`,
+    return { ...release, url: `${this.origin}${base}/71`, html_url: `${this.origin}/releases/${path}`, upload_url: `${this.origin}${base}/71/assets{?name,label}`,
       assets: release.assets.map(asset => ({ ...asset, browser_download_url: `${this.origin}/releases/download/${path}/${asset.name}` })) };
   }
   // Requests that change provider state, in order.
@@ -109,6 +109,12 @@ class Provider {
       try {
         const chunks = [];
         for await (const chunk of req) chunks.push(chunk);
+        // GitHub redirects a repository's former name; 307 keeps the method.
+        const old = `/repos/${this.former}/`;
+        if (this.former && req.url.startsWith(old)) {
+          this.trace.push({ kind: 'redirect', subject: req.method, status: 307 });
+          return res.writeHead(307, { location: `${this.origin}/repos/${repo}/${req.url.slice(old.length)}` }).end();
+        }
         const [kind, apply, write = false, subject] = this.route(req.method, new URL(req.url, this.origin), Buffer.concat(chunks));
         const row = { kind, write, subject };
         this.trace.push(row);
@@ -513,6 +519,26 @@ if (strict) {
 scenario('booleans', 'prerelease omitted preserves an existing prerelease', { prerelease: true }, async provider => {
   succeeded(await act(provider, {}, { INPUT_BODY: 'edited' }));
   assert.equal(provider.release.prerelease, true);
+});
+
+// ---- Renamed repository -------------------------------------------------
+const former = 'fixture/former';
+scenario('states', 'replace and label assets through a former repository name', { former,
+  assets: [{ id: 1, name: 'my.file.txt', label: 'my file.txt' }] }, async provider => {
+  for (const version of ['one', 'two']) {
+    succeeded(await act(provider, { 'my file.txt': version }, { INPUT_REPOSITORY: former }));
+    inventory(provider, [['my.file.txt', version]]);
+    assert.equal(provider.release.assets[0].label, 'my file.txt');
+  }
+});
+scenario('states', 'a refused redirect deletes nothing', { former, assets: [{ id: 1, name: 'f.txt' }],
+  hook: ({ kind, apply }) => {
+    const [status, data] = apply();
+    return kind === 'lookup' ? [status, { ...data, url: 'https://example.invalid/repos/other/name/releases/71' }] : [status, data];
+  } }, async provider => {
+  const before = structuredClone(provider.release.assets);
+  failed(await act(provider, file, { INPUT_REPOSITORY: former }), /redirect|renamed|current name/i);
+  unchanged(provider, before);
 });
 
 // ---- Existing release states --------------------------------------------
