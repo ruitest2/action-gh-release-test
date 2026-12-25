@@ -4,14 +4,14 @@ import {execFileSync, spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {once} from 'node:events';
 import {writeSync} from 'node:fs';
-import {pinned as references} from '../compare-resources.mjs';
+import released from '../released.json' with {type: 'json'};
 import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {provider, tag} from './provider.mjs';
 
 const [suite, original, pinned, lab, pilot] = process.argv.slice(2);
-// node scripts/replacement-lab/run.mjs compare STABLE FROZEN FINAL FINAL_SHA > observations.jsonl
+// node scripts/replacement-lab/run.mjs compare STABLE FINAL FINAL_SHA > observations.jsonl
 const compare = suite === 'compare';
 const builds = new Map();
 async function register(name, file, expected) {
@@ -28,12 +28,12 @@ async function committed(name, dir, sha, digest) {
   await register(name,resolve(dir,'dist/index.js'),digest);
   builds.get(name).sha = sha;
 }
-await committed('stable', original,'76df9a0d4636bcedaa4271df5a97749b18adabf5','e83ecc7d564bff536a2fd9f7fe971838ec453f3c5732f25344b013b2c5807eba');
 if (compare) {
-  assert.equal(process.argv.length,7,'compare STABLE FROZEN FINAL FINAL_SHA');
-  await committed('reference',pinned,references.reference);
-  await committed('candidate',lab,pilot);
+  assert.equal(process.argv.length,6,'compare STABLE FINAL FINAL_SHA');
+  await committed('stable',original,released.sha);
+  await committed('candidate',pinned,lab);
 } else {
+  await committed('stable', original,'76df9a0d4636bcedaa4271df5a97749b18adabf5','e83ecc7d564bff536a2fd9f7fe971838ec453f3c5732f25344b013b2c5807eba');
   await committed('frozen', pinned,'aa29aa0c8101f78575350c106ba845ed032368cc','cedfe7bf540916fdcabb823cdf757dc8b4eef3e343f03d6e5bda7d16f277699a');
   if (pilot) await register('pipeline',resolve(pilot,'dist/index.js'),'6c90bda3fd144eeaeab01e027e9b421490295147eb758446940cea7fe2d9c591');
   for (const name of ['adaptive','stage','backup','swap','skip','restore']) await register(name,resolve(lab,'experimental.cjs'));

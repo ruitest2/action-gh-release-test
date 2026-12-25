@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plan a serial comparison. Only --execute --evidence NEW.jsonl dispatches on trusted testbed main."""
+"""Plan a serial comparison with the released version. Only --execute --evidence NEW.jsonl dispatches on trusted testbed main."""
 import argparse
 from datetime import datetime
 import fcntl
@@ -14,8 +14,7 @@ import time
 
 import qualify as q
 
-STABLE = '76df9a0d4636bcedaa4271df5a97749b18adabf5'
-REFERENCE = 'bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3'
+RELEASED = json.loads(Path(__file__).with_name('released.json').read_text())
 ROOT = f'repos/{q.REPO}'
 BULK, ORDER, GITEA = 'repro-many-files', 'repro-preserve-order', 'repro-gitea-overwrite'
 # Job, timed step, then required assertions and cleanup. Gitea times the entire lifecycle.
@@ -239,10 +238,9 @@ def execute(file, header, plan, resume):
     passed = True
     for workload in sorted({s['workload'] for s in samples}):
         times = {r: [s['wall_s'] for s in samples if s['workload'] == workload and s['role'] == r] for r in header['refs']}
-        for baseline in ('stable', 'reference'):
-            result = score(times[baseline], times['candidate'])
-            record('score', workload=workload, baseline=baseline, **result)
-            passed &= result['passed']
+        result = score(times['stable'], times['candidate'])
+        record('score', workload=workload, baseline=RELEASED['version'], **result)
+        passed &= result['passed']
     record('finished', passed=passed)
     return 0 if passed else 1
 
@@ -250,13 +248,13 @@ def execute(file, header, plan, resume):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action_ref', help='reviewed 40-character upstream master-history SHA')
-    parser.add_argument('--rotations', type=int, choices=(1, 2, 3), default=3, help='default 3 (36 runs); fewer for exploration')
+    parser.add_argument('--rotations', type=int, choices=(1, 2, 3), default=3, help='default 3 (24 runs); fewer for exploration')
     parser.add_argument('--execute', action='store_true', help='dispatch serially with a three-minute minimum bulk cooldown')
     parser.add_argument('--evidence', type=Path, help='new private JSONL ledger (required with --execute)')
     parser.add_argument('--resume', action='store_true', help='resume a pause or re-collect a recorded successful run without dispatching it again')
     args = parser.parse_args()
-    refs = dict(stable=STABLE, reference=REFERENCE, candidate=args.action_ref)
-    if not re.fullmatch('[a-f0-9]{40}', args.action_ref) or len(set(refs.values())) != 3:
+    refs = dict(stable=RELEASED['sha'], candidate=args.action_ref)
+    if not re.fullmatch('[a-f0-9]{40}', args.action_ref) or args.action_ref == RELEASED['sha']:
         parser.error('supply a distinct full lowercase candidate commit')
     if args.execute != bool(args.evidence) or (args.resume and not args.execute):
         parser.error('use --execute with --evidence PATH; add --resume only after a pause')

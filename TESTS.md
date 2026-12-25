@@ -53,27 +53,25 @@ node scripts/resources.mjs "$ABSOLUTE_ACTION_CHECKOUT" "$SHA"
 
 `faults` records requests and final diagnostics for authentication, throttling, server errors and connection loss. It compares committed mutation state, draft preservation, replacement failures, rerun IDs, URLs and downloaded bytes. A failed upload after deletion can leave the asset absent; replacement is not atomic.
 
-`resources` emits JSON (`--csv` optional). `--expect-limit` asserts a compiled request ceiling; it never changes scheduling. Use no limit for v3.0.6, `8` for the original v3.1.0 preparation and `96` for the resource-aware scheduler. `--representative` requires POSIX signals and `ulimit`.
+`resources` emits JSON (`--csv` optional). `--expect-limit` asserts a compiled request ceiling; it never changes scheduling. Use no limit for v3.0.6 and `96` for v3.1.0 and later. `--representative` requires POSIX signals and `ulimit`.
 
 ## Performance gate
 
-Run before promotion, on a trusted idle host. Use separate clean checkouts, **absolute** paths, Node 24, and the full final upstream master SHA. The comparison pins v3.0.6 and the frozen pre-hardening master. Historical resource artifacts with the original eight-worker preparation can still be scored. When rolling forward the baselines, review both pins, capability assertions and fixture sizes together. Never relax thresholds after observing a candidate.
+Run before promotion, on a trusted idle host. Use separate clean checkouts, **absolute** paths, Node 24, and the full final upstream master SHA. The stable side is the version in [`scripts/released.json`](scripts/released.json); every comparison below reads it from there. When it changes, review the stable request limit in `compare-resources.mjs` and the fixture sizes in the same PR, before measuring a candidate. Never relax thresholds after observing one. Replay an older result directory with the harness revision recorded in its journal.
 
 ```bash
-stable=76df9a0d4636bcedaa4271df5a97749b18adabf5
-reference=bd0aa6c39501356e09f3b9a6a1e55e6d0061bdf3
-node scripts/compare-resources.mjs "$STABLE_CHECKOUT" "$stable" "$REFERENCE_CHECKOUT" "$reference" \
-  "$CANDIDATE_CHECKOUT" "$SHA" --out "$NEW_RESULTS_DIR"
+stable=$(jq -r .sha scripts/released.json)
+node scripts/compare-resources.mjs "$STABLE_CHECKOUT" "$stable" "$CANDIDATE_CHECKOUT" "$SHA" --out "$NEW_RESULTS_DIR"
 node scripts/compare-resources.mjs --summarize "$NEW_RESULTS_DIR"
 gh workflow run compare-resources.yml -R ruitest2/action-gh-release-test --ref main -f action_ref="$SHA"
 ```
 
 - Five rotating rounds per host, 17 workloads per build. Preserve every observation and the hosted `resource-results` artifact, even on failure. The replay command recomputes the gate from raw rounds, not the previous verdict. Record the full harness and action SHAs, distribution hashes, failures, controls and cleanup in the journal.
 - Compare each workload's median paired wall-time ratio to 1 plus twice stable median absolute deviation divided by its median (maximum 10% allowance). Report median, MAD, range and, for 20+ rounds, p95. Compare request counts and paired peak RSS (no more than the larger of 16 MiB or 10% extra). A repeatable throughput regression still warrants investigation even if startup offsets it. No averaging across workloads or choosing only passing runs.
-- `wallMs` includes child startup through exit, not fixture creation. Rates cover the window from first upload to last response, not the whole action. Verify submitted digests, inventory pages, IDs, output order, peak active requests, sockets, open asset handles and zero leaked handles. Never treat partial work as a speedup. The bounded build must complete the 64-descriptor case even if stable exhausts descriptors.
+- `wallMs` includes child startup through exit, not fixture creation. Rates cover the window from first upload to last response, not the whole action. Verify submitted digests, inventory pages, IDs, output order, peak active requests, sockets, open asset handles and zero leaked handles. Never treat partial work as a speedup. Both builds must complete the 64-descriptor case.
 - Exercise small files, sidecars at 20/120 ms, 100/500/1,000 assets, large binaries, mixed sizes, both ordered profiles, CPU duty cycling, V8 old-space pressure (not an RSS cap), descriptor pressure, 429, partial failure and a stalled response. A failed set must drain without publication or success outputs. A controlled stall is not proof of a transport deadline.
 
-Run `node scripts/resources.mjs "$CANDIDATE_CHECKOUT" "$SHA" --wildcard --expect-limit 96` for the supplementary 96/105/500/1,000-file `asset-*` lane; rotate all three roles for 20 rounds, omitting the limit on stable. Separately run `node scripts/replacement-lab/run.mjs compare "$STABLE_CHECKOUT" "$REFERENCE_CHECKOUT" "$CANDIDATE_CHECKOUT" "$SHA"` for five rotations of changed and mixed uploads, then kill and rerun controls. Keep the complete output on a fresh path. Do not score failed or incomplete transfers as fast successes.
+Run `node scripts/resources.mjs "$CANDIDATE_CHECKOUT" "$SHA" --wildcard --expect-limit 96` for the supplementary 96/105/500/1,000-file `asset-*` lane; alternate it with the stable build for 20 rounds. Separately run `node scripts/replacement-lab/run.mjs compare "$STABLE_CHECKOUT" "$CANDIDATE_CHECKOUT" "$SHA"` for five rotations of changed and mixed uploads, then kill and rerun controls. Keep the complete output on a fresh path. Do not score failed or incomplete transfers as fast successes.
 
 Run the live comparison separately from other testbed writers. Schedule outside the rolling hour of the standalone 105-file pagination check. Plan first; `--execute` uses testbed credentials and creates disposable fixtures. It is not a release command.
 
@@ -82,9 +80,9 @@ python3 -B scripts/compare-live.py "$SHA"
 python3 -B scripts/compare-live.py "$SHA" --execute --evidence "$NEW_LEDGER"
 ```
 
-Run all three rotations. Inspect step durations for GitHub (24 files and strict order) and the two complete Gitea lifecycles separately. The gate uses paired median differences, allowing twice baseline MAD capped at 10%, with a one-second timestamp resolution floor. The smaller batch and minimum three-minute spacing reduce write pressure; keep the 105-file core gate. Inspect IDs, downloads, observed order and verified absence, not only run conclusions. Use `--resume` with the same plan only after investigating a pre-write pause or a collection error on a successful run with a recorded receipt. The collector re-reads the original job logs privately (`gh api --allow-escape-sequences`) and rechecks identity, timing and cleanup before advancing. Never redispatch an ambiguous write or discard a failed run.
+Run all three rotations (24 runs). Inspect step durations for GitHub (24 files and strict order) and the two complete Gitea lifecycles separately. The gate uses paired median differences, allowing twice baseline MAD capped at 10%, with a one-second timestamp resolution floor. The smaller batch and minimum three-minute spacing reduce write pressure; keep the 105-file core gate. Inspect IDs, downloads, observed order and verified absence, not only run conclusions. Use `--resume` with the same plan only after investigating a pre-write pause or a collection error on a successful run with a recorded receipt. The collector re-reads the original job logs privately (`gh api --allow-escape-sequences`) and rechecks identity, timing and cleanup before advancing. Never redispatch an ambiguous write or discard a failed run.
 
-When a live Gitea timing differs, retain the original score. Run `gh workflow run compare-gitea.yml -R ruitest2/action-gh-release-test --ref main -f action_ref="$SHA"` to distinguish runner and image setup from action execution. It pulls each version once on its own runner, rotates the same three revisions across six rounds and starts a fresh Gitea container for each sample. `Gitea sample` logs report microseconds from setup through verified cleanup. Compare creation, overwrite and the full warm-image lifecycle separately using the paired wall-time rule above. These are diagnostic controls, not replacements for cold-run results.
+When a live Gitea timing differs, retain the original score. Run `gh workflow run compare-gitea.yml -R ruitest2/action-gh-release-test --ref main -f action_ref="$SHA"` to distinguish runner and image setup from action execution. It pulls each version once on its own runner, alternates the released version and the candidate across six rounds and starts a fresh Gitea container for each sample. `Gitea sample` logs report microseconds from setup through verified cleanup. Creation and overwrite must each pass the paired wall-time rule above. The full lifecycle includes container startup, so it is printed as `Gitea diagnostic` and never fails the run; maintainers approved this for v3.1.0. This does not replace cold-run results.
 
 ### Frozen v3.1.0 live 105-file check
 

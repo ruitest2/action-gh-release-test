@@ -1,4 +1,6 @@
+from contextlib import redirect_stdout
 import importlib.util
+import io
 from pathlib import Path
 import unittest
 
@@ -22,3 +24,16 @@ class GiteaMeasurements(unittest.TestCase):
         base = [100, 200] * 3
         self.assertFalse(diagnostic.score(base, [115, 230] * 3)['passed'])
         self.assertTrue(diagnostic.score(base, [99, 198] * 3)['passed'])
+
+    def test_action_steps_gate_but_container_startup_does_not(self):
+        def run(**slow):
+            steps = dict(create=100, overwrite=100, lifecycle=1000)
+            samples = dict(stable=[steps] * 6, candidate=[{**steps, **slow}] * 6)
+            with redirect_stdout(io.StringIO()) as log:
+                return diagnostic.report(samples), log.getvalue()
+
+        passed, log = run(lifecycle=2000)
+        self.assertTrue(passed)
+        self.assertRegex(log, r'Gitea diagnostic lifecycle against v[\d.]+ .*"delta": 1\.0')
+        for step in ('create', 'overwrite'):
+            self.assertFalse(run(**{step: 120})[0])

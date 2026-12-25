@@ -25,7 +25,7 @@ class Comparison(unittest.TestCase):
                 live.wall(dict(started_at=now, completed_at=end))
 
     def test_failed_log_read_recovers_original_receipt_without_repeating_the_write(self):
-        refs = dict(stable=live.STABLE, reference=live.REFERENCE, candidate='a' * 40)
+        refs = dict(stable=live.RELEASED['sha'], candidate='a' * 40)
         plan = list(live.schedule(refs, 3))
         header = dict(refs=refs, harness_sha='b' * 40)
 
@@ -51,7 +51,7 @@ class Comparison(unittest.TestCase):
             self.assertEqual(recorded[-2]['wall_s'], 7)
 
     def test_pause_preserves_pairing_and_ambiguous_acknowledgement_blocks_resume(self):
-        refs = dict(stable=live.STABLE, reference=live.REFERENCE, candidate='a' * 40)
+        refs = dict(stable=live.RELEASED['sha'], candidate='a' * 40)
         plan = list(live.schedule(refs, 3))
         header = dict(refs=refs, harness_sha='b' * 40)
         with tempfile.TemporaryFile(mode='w+') as file, patch('builtins.print'), patch.object(live, 'preflight'), \

@@ -1,4 +1,4 @@
-"""Same-runner diagnostic; never replace or erase an independent cold-run score."""
+"""Same-runner comparison with the released version; never replace or erase an independent cold-run score."""
 import hashlib
 import json
 import os
@@ -7,6 +7,9 @@ import re
 from statistics import median
 import subprocess
 import tempfile
+
+RELEASED = json.loads(Path(__file__).with_name('released.json').read_text())
+ROLES = ['stable', 'candidate']
 
 
 def verify(role, sha):
@@ -43,15 +46,28 @@ def score(base, candidate):
     return dict(stable_us=center, final_us=median(candidate), delta=delta, allowance=allowance, passed=delta <= allowance)
 
 
+def report(samples):
+    passed = True
+    # Lifecycle includes container startup, which varies far more than the action. Report it, never gate on it.
+    for key, gate in (('create', True), ('overwrite', True), ('lifecycle', False)):
+        result = score(*[[row[key] for row in samples[role]] for role in ROLES])
+        if not gate:
+            del result['passed']
+        print('Gitea score' if gate else 'Gitea diagnostic', key, 'against', RELEASED['version'], json.dumps(result))
+        passed &= result.get('passed', True)
+    return passed
+
+
 def main():
-    roles = ['stable', 'reference', 'candidate']
-    builds = {role: verify(role, os.environ[role.upper()]) for role in roles}
+    roles = ROLES
+    refs = dict(stable=RELEASED['sha'], candidate=os.environ['CANDIDATE'])
+    builds = {role: verify(role, refs[role]) for role in roles}
     samples = {role: [] for role in roles}
     with tempfile.TemporaryDirectory() as directory:
         for i in range(6):
             for role in roles:
                 path = Path(directory) / f'{role}-{i}'
-                env = dict(os.environ, ACTION_REF=os.environ[role.upper()], ACTION_REPOSITORY='softprops/action-gh-release',
+                env = dict(os.environ, ACTION_REF=refs[role], ACTION_REPOSITORY='softprops/action-gh-release',
                            ACTION_BUNDLE=builds[role], EXPECTED_SECOND_RUN='success', KEEP_CONTAINER_LOGS='false',
                            TIMING_FILE=str(path), GITEA_SAMPLE=f'{role}-{i}')
                 subprocess.run(['scripts/gitea-overwrite-harness.sh'], env=env, check=True)
@@ -59,12 +75,7 @@ def main():
                 samples[role].append(sample)
                 print('Gitea sample', json.dumps(dict(role=role, round=i, us=sample)), flush=True)
             roles = roles[1:] + roles[:1]
-    passed = True
-    for key in ('create', 'overwrite', 'lifecycle'):
-        result = score(*[[row[key] for row in samples[role]] for role in ('stable', 'candidate')])
-        print('Gitea score', key, json.dumps(result))
-        passed &= result['passed']
-    return 0 if passed else 1
+    return 0 if report(samples) else 1
 
 
 if __name__ == '__main__':
