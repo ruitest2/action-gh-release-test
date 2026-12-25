@@ -15,6 +15,22 @@ Only after admission does the asset contract receive a run-scoped testbed `conte
 
 Admission checks the installation's REST budget before validating the pinned candidate. The three-platform suite uses more than 100 requests for asset downloads and inventory checks alone. Leave 400 requests for the complete run, cleanup and unrelated activity. If below that floor, the job waits once for a reset within 15 minutes, then checks again. For longer waits, dispatch after the reported reset. This is a preflight, not a reservation: avoid overlapping large suites. On a cleanup failure, inspect only the exact `qual-assets-<run>-<attempt>-<os>-latest` fixtures, confirm the recorded tag target and release ID before removal and verify absence of both.
 
+# Consumer check of upstream master
+
+[`consumer.yml`](.github/workflows/consumer.yml) runs the local contracts, then [`scripts/consumer.mjs`](scripts/consumer.mjs) against GitHub on Linux, Windows and macOS. It runs daily, but stops after its first job when the same bundle, `action.yml` and harness already passed that week. Dispatch it with a master-history SHA for a merged fix or a release candidate:
+
+```bash
+gh workflow run consumer.yml -R ruitest2/action-gh-release-test --ref main -f action_ref="$SHA" -f lanes="names publish"
+```
+
+| Lane | Proves |
+| --- | --- |
+| `names` | Files GitHub renames are replaced on a rerun, with new IDs, labels and downloaded bytes; a local conflict changes nothing |
+| `globs` | Brace lists, number ranges, `**`, bracket escapes and native separators select the right files |
+| `publish` | Capitalized booleans keep a draft and prerelease; publishing returns final URLs; `overwrite_files: no` keeps assets. Reports wall time |
+
+Each lane uses its own tag, removes only that tag and its releases by ID, and fails if either is still visible. Add a lane only for behavior that depends on GitHub. Everything else belongs in the local drivers.
+
 # Local transport, recovery and resource checks
 
 `loopback.yml` runs [`scripts/contracts.sh`](scripts/contracts.sh) on every testbed push and PR against the version in [`scripts/released.json`](scripts/released.json), and against the admitted SHA in `candidate.yml`. Dispatch it by hand for merged master or a tag's peeled commit; it uses no credentials. Update `released.json` in the PR that records a release. All seven drivers run: `faults`, `identity`, `integrity`, `publication`, `admission`, `resources` and `regressions`. Windows runs `regressions` only, because the others use POSIX limits and signals.

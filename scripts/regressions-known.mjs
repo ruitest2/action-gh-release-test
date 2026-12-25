@@ -99,6 +99,6 @@ const v310 = [
 ];
 
 export default {
-  '7d835dc71b530e3f4b027b86ac086ec9ed68ee9e711d1c97138fe929e13bf369': v310, // v3.1.0
+  '7d835dc71b530e3f4b027b86ac086ec9ed68ee9e711d1c97138fe929e13bf369': [...v310, 'globs/n{1..10..02}.bin follows Bash padding'], // v3.1.0
   '79e7848afa04c3c8498d16785c40a7f6f8e03e7149b816a3eefe1fa28da5f563': v310, // 81bcb42, v3.1.0 with updated glob dependencies
 };
